@@ -35,6 +35,24 @@ export class AccountsService {
     })
   }
 
+  async update(workspaceId: string, accountId: string, input: Partial<AccountInput>) {
+    const account = await this.prisma.account.findFirst({
+      where: { id: accountId, workspaceId, isArchived: false },
+    })
+    if (!account) throw new NotFoundException('Account not found')
+    return this.prisma.account.update({
+      where: { id: accountId },
+      data: {
+        name: input.name?.trim(),
+        type: input.type,
+        currencyCode: input.currencyCode?.toUpperCase(),
+        openingBalance: input.openingBalance,
+        openingDate: input.openingDate ? new Date(input.openingDate) : undefined,
+        notes: input.notes === undefined ? undefined : (input.notes.trim() || null),
+      },
+    })
+  }
+
   async archive(workspaceId: string, accountId: string) {
     const account = await this.prisma.account.findFirst({
       where: { id: accountId, workspaceId, isArchived: false },
