@@ -60,18 +60,19 @@ model Account {
   workspaceId    String
   name           String
   type           AccountType @default(BANK)
-  currency       String   @default("AUD")
+  currencyCode   String   @default("AUD")
   openingBalance Decimal  @default(0) @db.Decimal(20, 4)
+  openingDate    DateTime @default(now())
   currentBalance Decimal  @default(0) @db.Decimal(20, 4)
+  isArchived     Boolean  @default(false)
   institution    String?
   accountNumberMasked String?
-  isActive       Boolean  @default(true)
   notes          String?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
   workspace      Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   transactions   Transaction[]
-  @@index([workspaceId, isActive])
+  @@index([workspaceId, isArchived])
 }
 
 model Transaction {
