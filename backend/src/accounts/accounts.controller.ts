@@ -49,7 +49,7 @@ export class AccountsController {
     },
   ) {
     if (body.name !== undefined && !body.name.trim()) throw new BadRequestException('Account name cannot be empty')
-    if (body.openingBalance !== undefined && !/^-?\\d+(\\.\\d{1,4})?$/.test(body.openingBalance)) {
+    if (body.openingBalance !== undefined && !/^-?\d+(\\.\d{1,4})?$/.test(body.openingBalance)) {
       throw new BadRequestException('Opening balance must be a valid amount with up to four decimal places')
     }
     if (body.currencyCode && !/^[A-Za-z]{3}$/.test(body.currencyCode)) {
