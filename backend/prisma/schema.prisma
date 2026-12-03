@@ -7,16 +7,62 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-enum WorkspaceType { PERSONAL BUSINESS }
-enum WorkspaceRole { OWNER ADMIN EDITOR VIEWER }
-enum AccountType { BANK CASH CREDIT_CARD SAVINGS OTHER }
-enum TransactionType { INCOME EXPENSE TRANSFER LOAN_REPAYMENT REIMBURSEMENT }
-enum TransactionStatus { EXPECTED PARTIAL COMPLETED OVERDUE CANCELLED }
-enum CategoryType { INCOME EXPENSE }
-enum RecurrenceFrequency { WEEKLY FORTNIGHTLY MONTHLY QUARTERLY YEARLY }
-enum LoanStatus { ACTIVE PAID_OFF ARCHIVED }
-enum TargetPeriod { DAILY WEEKLY }
-enum TaskStatus { PLANNED COMPLETED CANCELLED }
+enum WorkspaceType {
+  PERSONAL
+  BUSINESS
+}
+enum WorkspaceRole {
+  OWNER
+  ADMIN
+  EDITOR
+  VIEWER
+}
+enum AccountType {
+  BANK
+  CASH
+  CREDIT_CARD
+  SAVINGS
+  OTHER
+}
+enum TransactionType {
+  INCOME
+  EXPENSE
+  TRANSFER
+  LOAN_REPAYMENT
+  REIMBURSEMENT
+}
+enum TransactionStatus {
+  EXPECTED
+  PARTIAL
+  COMPLETED
+  OVERDUE
+  CANCELLED
+}
+enum CategoryType {
+  INCOME
+  EXPENSE
+}
+enum RecurrenceFrequency {
+  WEEKLY
+  FORTNIGHTLY
+  MONTHLY
+  QUARTERLY
+  YEARLY
+}
+enum LoanStatus {
+  ACTIVE
+  PAID_OFF
+  ARCHIVED
+}
+enum TargetPeriod {
+  DAILY
+  WEEKLY
+}
+enum TaskStatus {
+  PLANNED
+  COMPLETED
+  CANCELLED
+}
 
 model User {
   id           String       @id @default(cuid())
@@ -93,64 +139,64 @@ model Category {
 }
 
 model Transaction {
-  id                 String            @id @default(cuid())
-  workspaceId        String
-  accountId          String?
+  id                   String            @id @default(cuid())
+  workspaceId          String
+  accountId            String?
   destinationAccountId String?
-  categoryId         String?
-  createdById        String?
-  loanId             String?
-  type               TransactionType
-  status             TransactionStatus @default(COMPLETED)
-  description        String
-  originalAmount     Decimal           @db.Decimal(19,4)
-  currencyCode       String
-  exchangeRate       Decimal?          @db.Decimal(20,10)
-  reportingAmount    Decimal?          @db.Decimal(19,4)
-  transactionDate   DateTime
-  dueDate            DateTime?
-  notes              String?
-  isReimbursable     Boolean           @default(false)
-  taskId             String?
-  recurrenceId       String?
-  createdAt          DateTime          @default(now())
-  updatedAt          DateTime          @updatedAt
-  workspace          Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  account            Account?          @relation("PrimaryAccount", fields: [accountId], references: [id], onDelete: SetNull)
-  destinationAccount Account?          @relation("TransferDestination", fields: [destinationAccountId], references: [id], onDelete: SetNull)
-  category           Category?         @relation(fields: [categoryId], references: [id], onDelete: SetNull)
-  creator            User?             @relation("TransactionCreator", fields: [createdById], references: [id], onDelete: SetNull)
-  loan               Loan?             @relation(fields: [loanId], references: [id], onDelete: SetNull)
-  task               WorkTask?         @relation(fields: [taskId], references: [id], onDelete: SetNull)
-  payments           TransactionPayment[]
-  recurrence         Recurrence?       @relation(fields: [recurrenceId], references: [id], onDelete: SetNull)
+  categoryId           String?
+  createdById          String?
+  loanId               String?
+  type                 TransactionType
+  status               TransactionStatus @default(COMPLETED)
+  description          String
+  originalAmount       Decimal           @db.Decimal(19,4)
+  currencyCode         String
+  exchangeRate         Decimal?          @db.Decimal(20,10)
+  reportingAmount      Decimal?          @db.Decimal(19,4)
+  transactionDate      DateTime
+  dueDate              DateTime?
+  notes                String?
+  isReimbursable       Boolean           @default(false)
+  taskId               String?
+  recurrenceId         String?
+  createdAt            DateTime          @default(now())
+  updatedAt            DateTime          @updatedAt
+  workspace            Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  account              Account?          @relation("PrimaryAccount", fields: [accountId], references: [id], onDelete: SetNull)
+  destinationAccount   Account?          @relation("TransferDestination", fields: [destinationAccountId], references: [id], onDelete: SetNull)
+  category             Category?         @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  creator              User?             @relation("TransactionCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  loan                 Loan?             @relation(fields: [loanId], references: [id], onDelete: SetNull)
+  task                 WorkTask?         @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  payments             TransactionPayment[]
+  recurrence           Recurrence?       @relation(fields: [recurrenceId], references: [id], onDelete: SetNull)
   @@index([workspaceId, transactionDate])
   @@index([workspaceId, dueDate, status])
   @@index([accountId, transactionDate])
 }
 
 model TransactionPayment {
-  id             String      @id @default(cuid())
-  transactionId  String
-  accountId      String?
-  amount         Decimal     @db.Decimal(19,4)
-  currencyCode   String
-  exchangeRate   Decimal?    @db.Decimal(20,10)
-  paidAt         DateTime    @default(now())
-  reference       String?
-  transaction    Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
-  account        Account?    @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  id            String      @id @default(cuid())
+  transactionId String
+  accountId     String?
+  amount        Decimal     @db.Decimal(19,4)
+  currencyCode  String
+  exchangeRate  Decimal?    @db.Decimal(20,10)
+  paidAt        DateTime    @default(now())
+  reference     String?
+  transaction   Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  account       Account?    @relation(fields: [accountId], references: [id], onDelete: SetNull)
   @@index([transactionId, paidAt])
 }
 
 model Recurrence {
-  id          String              @id @default(cuid())
-  frequency   RecurrenceFrequency
-  interval    Int                 @default(1)
-  startsAt    DateTime
-  endsAt      DateTime?
-  nextDate    DateTime?
-  isActive    Boolean             @default(true)
+  id           String              @id @default(cuid())
+  frequency    RecurrenceFrequency
+  interval     Int                 @default(1)
+  startsAt     DateTime
+  endsAt       DateTime?
+  nextDate     DateTime?
+  isActive     Boolean             @default(true)
   transactions Transaction[]
 }
 
@@ -192,44 +238,44 @@ model WorkTask {
 }
 
 model Budget {
-  id          String   @id @default(cuid())
-  workspaceId String
-  name        String
-  amount      Decimal  @db.Decimal(19,4)
+  id           String   @id @default(cuid())
+  workspaceId  String
+  name         String
+  amount       Decimal  @db.Decimal(19,4)
   currencyCode String
-  periodStart DateTime
-  periodEnd   DateTime
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  periodStart  DateTime
+  periodEnd    DateTime
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  workspace    Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   @@index([workspaceId, periodStart, periodEnd])
 }
 
 model EarningsTarget {
-  id           String       @id @default(cuid())
-  workspaceId  String
-  name         String
-  period       TargetPeriod
-  targetAmount Decimal      @db.Decimal(19,4)
-  currencyCode String
+  id            String       @id @default(cuid())
+  workspaceId   String
+  name          String
+  period        TargetPeriod
+  targetAmount  Decimal      @db.Decimal(19,4)
+  currencyCode  String
   availableDays Json?
-  startsAt     DateTime
-  endsAt       DateTime?
-  isActive     Boolean      @default(true)
-  createdAt    DateTime     @default(now())
-  updatedAt    DateTime     @updatedAt
-  workspace    Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  startsAt      DateTime
+  endsAt        DateTime?
+  isActive      Boolean      @default(true)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  workspace     Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 }
 
 model ExchangeRate {
-  id             String    @id @default(cuid())
-  workspaceId    String
-  baseCurrency   String
-  quoteCurrency  String
-  rate           Decimal   @db.Decimal(20,10)
-  effectiveAt    DateTime
-  source          String?
-  workspace      Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  id            String    @id @default(cuid())
+  workspaceId   String
+  baseCurrency  String
+  quoteCurrency String
+  rate          Decimal   @db.Decimal(20,10)
+  effectiveAt   DateTime
+  source        String?
+  workspace     Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   @@unique([workspaceId, baseCurrency, quoteCurrency, effectiveAt])
   @@index([workspaceId, effectiveAt])
 }
