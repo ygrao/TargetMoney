@@ -1,0 +1,180 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum WorkspaceType { PERSONAL BUSINESS }
+enum WorkspaceRole { OWNER ADMIN EDITOR VIEWER }
+enum AccountType { BANK CASH SAVINGS CREDIT_CARD OTHER }
+enum TransactionType { INCOME EXPENSE TRANSFER }
+enum TransactionStatus { EXPECTED PARTIAL COMPLETED OVERDUE CANCELLED }
+enum LoanStatus { ACTIVE PAID }
+enum TaskStatus { PLANNED COMPLETED CANCELLED }
+enum BudgetPeriod { WEEKLY FORTNIGHTLY MONTHLY QUARTERLY YEARLY }
+
+model User {
+  id          String       @id @default(cuid())
+  email       String       @unique
+  name        String?
+  avatarUrl   String?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  memberships WorkspaceMember[]
+}
+
+model Workspace {
+  id          String       @id @default(cuid())
+  name        String
+  type        WorkspaceType @default(PERSONAL)
+  baseCurrency String      @default("AUD")
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  members     WorkspaceMember[]
+  accounts    Account[]
+  transactions Transaction[]
+  loans       Loan[]
+  tasks       Task[]
+  budgets     Budget[]
+  targets     EarningsTarget[]
+  exchangeRates ExchangeRate[]
+}
+
+model WorkspaceMember {
+  id          String @id @default(cuid())
+  userId      String
+  workspaceId String
+  role        WorkspaceRole @default(OWNER)
+  createdAt   DateTime @default(now())
+  user        User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  @@unique([userId, workspaceId])
+  @@index([workspaceId])
+}
+
+model Account {
+  id             String   @id @default(cuid())
+  workspaceId    String
+  name           String
+  type           AccountType @default(BANK)
+  currency       String   @default("AUD")
+  openingBalance Decimal  @default(0) @db.Decimal(20, 4)
+  currentBalance Decimal  @default(0) @db.Decimal(20, 4)
+  institution    String?
+  accountNumberMasked String?
+  isActive       Boolean  @default(true)
+  notes          String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  workspace      Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  transactions   Transaction[]
+  @@index([workspaceId, isActive])
+}
+
+model Transaction {
+  id          String @id @default(cuid())
+  workspaceId String
+  accountId   String?
+  type        TransactionType
+  status      TransactionStatus @default(COMPLETED)
+  description String
+  category    String?
+  amount      Decimal @db.Decimal(20, 4)
+  currency    String @default("AUD")
+  exchangeRate Decimal? @db.Decimal(20, 8)
+  originalAmount Decimal? @db.Decimal(20, 4)
+  transactionDate DateTime
+  dueDate     DateTime?
+  isReimbursable Boolean @default(false)
+  notes       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  account     Account? @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  @@index([workspaceId, transactionDate])
+  @@index([accountId, status])
+}
+
+model Loan {
+  id String @id @default(cuid())
+  workspaceId String
+  name String
+  originalAmount Decimal @db.Decimal(20, 4)
+  outstandingAmount Decimal @db.Decimal(20, 4)
+  currency String @default("AUD")
+  status LoanStatus @default(ACTIVE)
+  startDate DateTime
+  notes String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  @@index([workspaceId, status])
+}
+
+model Task {
+  id String @id @default(cuid())
+  workspaceId String
+  title String
+  clientName String?
+  taskDate DateTime
+  expectedWage Decimal? @db.Decimal(20, 4)
+  actualWage Decimal? @db.Decimal(20, 4)
+  kilometres Decimal? @db.Decimal(10, 2)
+  kilometreRate Decimal? @db.Decimal(10, 4)
+  reimbursement Decimal? @db.Decimal(20, 4)
+  status TaskStatus @default(PLANNED)
+  notes String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  @@index([workspaceId, taskDate])
+}
+
+model Budget {
+  id String @id @default(cuid())
+  workspaceId String
+  name String
+  category String?
+  amount Decimal @db.Decimal(20, 4)
+  currency String @default("AUD")
+  period BudgetPeriod @default(MONTHLY)
+  startsOn DateTime
+  isActive Boolean @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  @@index([workspaceId, isActive])
+}
+
+model EarningsTarget {
+  id String @id @default(cuid())
+  workspaceId String
+  name String
+  amount Decimal @db.Decimal(20, 4)
+  currency String @default("AUD")
+  period BudgetPeriod @default(WEEKLY)
+  availableWorkdays Int[] @default([])
+  startsOn DateTime
+  isActive Boolean @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  @@index([workspaceId, isActive])
+}
+
+model ExchangeRate {
+  id String @id @default(cuid())
+  workspaceId String
+  baseCurrency String
+  quoteCurrency String
+  rate Decimal @db.Decimal(20, 10)
+  effectiveDate DateTime
+  source String @default("MANUAL")
+  createdAt DateTime @default(now())
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  @@unique([workspaceId, baseCurrency, quoteCurrency, effectiveDate])
+  @@index([workspaceId, effectiveDate])
+}
