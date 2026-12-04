@@ -39,7 +39,6 @@ export class AccountsService {
         currencyCode: (input.currencyCode ?? 'AUD').toUpperCase(),
         openingBalance: input.openingBalance ?? '0',
         currentBalance: input.openingBalance ?? '0',
-        currentBalance: input.openingBalance ?? '0',
         openingDate: input.openingDate ? new Date(input.openingDate) : new Date(),
         notes: input.notes?.trim() || null,
       },
