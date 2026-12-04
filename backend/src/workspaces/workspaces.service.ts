@@ -34,7 +34,8 @@ export class WorkspacesService {
       data: {
         name: input.name.trim(),
         type: input.type ?? 'PERSONAL',
-        baseCurrency: (input.baseCurrency ?? 'AUD').toUpperCase(),
+        defaultCurrency: (input.baseCurrency ?? 'AUD').toUpperCase(),
+        reportingCurrency: (input.baseCurrency ?? 'AUD').toUpperCase(),
         members: { create: { userId: user.id, role: 'OWNER' } },
       },
       include: { members: { select: { role: true, user: { select: { id: true, email: true, name: true } } } } },
