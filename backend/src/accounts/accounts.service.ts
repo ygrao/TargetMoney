@@ -14,14 +14,23 @@ type AccountInput = {
 export class AccountsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  private async assertMember(workspaceId: string, userId: string) {\n    const membership = await this.prisma.workspaceMember.findUnique({\n      where: { userId_workspaceId: { userId, workspaceId } },\n    })\n    if (!membership) throw new ForbiddenException('You do not have access to this workspace')\n  }\n\n  async list(workspaceId: string, userId: string) {\n    await this.assertMember(workspaceId, userId)
+  private async assertMember(workspaceId: string, userId: string) {
+    const membership = await this.prisma.workspaceMember.findUnique({
+      where: { userId_workspaceId: { userId, workspaceId } },
+    })
+    if (!membership) throw new ForbiddenException('You do not have access to this workspace')
+  }
+
+  async list(workspaceId: string, userId: string) {
+    await this.assertMember(workspaceId, userId)
     return this.prisma.account.findMany({
       where: { workspaceId, isArchived: false },
       orderBy: { createdAt: 'asc' },
     })
   }
 
-  async create(workspaceId: string, userId: string, input: AccountInput) {\n    await this.assertMember(workspaceId, userId)
+  async create(workspaceId: string, userId: string, input: AccountInput) {
+    await this.assertMember(workspaceId, userId)
     return this.prisma.account.create({
       data: {
         workspaceId,
@@ -35,7 +44,8 @@ export class AccountsService {
     })
   }
 
-  async update(workspaceId: string, accountId: string, userId: string, input: Partial<AccountInput>) {\n    await this.assertMember(workspaceId, userId)
+  async update(workspaceId: string, accountId: string, userId: string, input: Partial<AccountInput>) {
+    await this.assertMember(workspaceId, userId)
     const account = await this.prisma.account.findFirst({
       where: { id: accountId, workspaceId, isArchived: false },
     })
@@ -53,7 +63,8 @@ export class AccountsService {
     })
   }
 
-  async archive(workspaceId: string, accountId: string, userId: string) {\n    await this.assertMember(workspaceId, userId)
+  async archive(workspaceId: string, accountId: string, userId: string) {
+    await this.assertMember(workspaceId, userId)
     const account = await this.prisma.account.findFirst({
       where: { id: accountId, workspaceId, isArchived: false },
     })
