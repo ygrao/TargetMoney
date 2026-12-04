@@ -36,6 +36,7 @@ export class TransactionsController {
     if (!body.amount || !/^(?:\d+)(?:\.\d{1,4})?$/.test(body.amount)) throw new BadRequestException('Enter a valid positive amount')
     if (!body.transactionDate || Number.isNaN(Date.parse(body.transactionDate))) throw new BadRequestException('A valid transaction date is required')
     if (body.dueDate && Number.isNaN(Date.parse(body.dueDate))) throw new BadRequestException('Due date must be valid')
+    if (body.currency && !/^[A-Za-z]{3}$/.test(body.currency)) throw new BadRequestException('Currency must be a three-letter code')
     return this.transactions.create(workspaceId, req.user.userId, body as {
       type: 'INCOME' | 'EXPENSE'; description: string; amount: string; transactionDate: string
       status?: 'EXPECTED' | 'PARTIAL' | 'COMPLETED' | 'OVERDUE' | 'CANCELLED'; category?: string
