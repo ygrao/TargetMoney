@@ -35,3 +35,15 @@ The API health endpoint is `http://localhost:3000/api/health`.
 ## Important development status
 
 This is an in-progress application, not a deployed or production-ready financial service. Authentication, workspace membership authorization, complete transaction workflows, exchange-rate conversion, forecasting, subscriptions, and production security hardening are still to be implemented. Do not enter real financial data yet.
+
+
+### Apply the development database schema
+
+After starting PostgreSQL and setting `DATABASE_URL` in `backend/.env`, run:
+
+```bash
+npm run db:generate
+npm run db:push
+```
+
+`db:push` synchronises the Prisma schema with a development database. Before production deployment, establish a complete baseline migration and use reviewed migrations rather than relying on `db:push`.
