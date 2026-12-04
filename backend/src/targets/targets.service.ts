@@ -53,7 +53,7 @@ export class TargetsService {
     const sunday = new Date(monday); sunday.setUTCDate(sunday.getUTCDate() + 7)
     const targets = await this.prisma.earningsTarget.findMany({ where: { workspaceId, isActive: true, startsAt: { lte: now }, OR: [{ endsAt: null }, { endsAt: { gte: now } }] } })
     const rows = await this.prisma.workTask.findMany({ where: { workspaceId, taskDate: { gte: monday, lt: sunday }, status: 'COMPLETED' } })
-    const incomes = await this.prisma.transaction.findMany({ where: { workspaceId, type: 'INCOME', status: { in: ['PARTIAL','COMPLETED'] }, taskId: null, transactionDate: { gte: monday, lt: sunday } }, include: { payments: true } })
+    const incomes = await this.prisma.transaction.findMany({ where: { workspaceId, type: 'INCOME', status: { in: ['PARTIAL','COMPLETED'] }, taskId: null, OR: [{ payments: { some: { paidAt: { gte: monday, lt: sunday } } } }, { payments: { none: {} }, transactionDate: { gte: monday, lt: sunday } }] }, include: { payments: { where: { paidAt: { gte: monday, lt: sunday } } } } })
     const earnings = new Map<string, number>()
     for (const task of rows) if (task.actualWages) {
       const key = taskCurrency
@@ -68,12 +68,13 @@ export class TargetsService {
       targets: targets.map(t => {
         const days = Array.isArray(t.availableDays) ? t.availableDays.filter(x => Number.isInteger(x) && Number(x) >= 0 && Number(x) <= 6).map(Number) : [1,2,3,4,5]
         const workdays = days.length
-        const completedWorkdays = days.filter(d => { const date = new Date(monday); date.setUTCDate(date.getUTCDate()+d); return date <= now }).length
+        const todayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
+        const completedWorkdays = days.filter(d => { const date = new Date(monday); date.setUTCDate(date.getUTCDate()+d); return date < todayStart }).length
         const earned = earnings.get(t.currencyCode) ?? 0
         const amount = Number(t.targetAmount)
         const weeklyTarget = t.period === 'WEEKLY' ? amount : amount * workdays
         const targetToDate = t.period === 'WEEKLY' ? amount * (completedWorkdays / Math.max(workdays,1)) : amount * completedWorkdays
-        const remainingDays = Math.max(workdays-completedWorkdays, 0)
+        const remainingDays = days.filter(d => { const date = new Date(monday); date.setUTCDate(date.getUTCDate()+d); return date >= todayStart }).length
         const remaining = Math.max(weeklyTarget-earned,0)
         return { id:t.id, name:t.name, period:t.period, targetAmount:amount, currencyCode:t.currencyCode, availableDays:days, workdays, completedWorkdays, earned, weeklyTarget, targetToDate, remaining, requiredPerRemainingDay:remainingDays ? remaining/remainingDays : remaining, remainingDays, progress:weeklyTarget ? Math.min(100,earned/weeklyTarget*100) : 0 }
       })
