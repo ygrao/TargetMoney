@@ -14,7 +14,7 @@ export class AuthController {
   googleLogin() {}
 
   @Get('google/callback')
-  @UseGuards(AuthGuard('google'))
+  @UseGuards(GoogleAuthGuard)
   googleCallback(@Req() req: AuthRequest, @Res() res: Response) {
     const token = this.jwt.sign({ sub: req.user.id, email: req.user.email })
     const frontend = process.env.FRONTEND_URL ?? 'http://localhost:5173'
