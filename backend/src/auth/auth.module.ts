@@ -5,11 +5,14 @@ import { AuthController } from './auth.controller'
 import { GoogleStrategy } from './google.strategy'
 import { JwtStrategy } from './jwt.strategy'
 
+const jwtSecret = process.env.JWT_SECRET || (process.env.NODE_ENV === 'production' ? '' : 'development-only-change-this-secret')
+if (!jwtSecret) throw new Error('JWT_SECRET must be configured in production')
+
 @Module({
   imports: [
     PassportModule.register({ session: false }),
     JwtModule.register({
-      secret: process.env.JWT_SECRET ?? 'development-only-change-this-secret',
+      secret: jwtSecret,
       signOptions: { expiresIn: '1h' },
     }),
   ],
