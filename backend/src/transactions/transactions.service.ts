@@ -80,7 +80,8 @@ export class TransactionsService {
       if (transaction.type !== 'INCOME' && transaction.type !== 'EXPENSE') throw new BadRequestException('Instalments are supported for income and expenses')
       if (transaction.status === 'CANCELLED') throw new BadRequestException('Cancelled transactions cannot receive payments')
       const paid = transaction.payments.reduce((sum, payment) => sum.add(payment.amount), new Prisma.Decimal(0))
-      const remaining = transaction.originalAmount.sub(paid)
+      const effectivePaid = transaction.payments.length ? paid : transaction.status === 'COMPLETED' ? transaction.originalAmount : paid
+      const remaining = transaction.originalAmount.sub(effectivePaid)
       if (amount.gt(remaining)) throw new BadRequestException('Payment exceeds the remaining amount')
       let accountId = input.accountId || transaction.accountId || undefined
       if (accountId) {
@@ -95,7 +96,7 @@ export class TransactionsService {
         const delta = amount.mul(transaction.type === 'INCOME' ? 1 : -1)
         await tx.account.update({ where: { id: accountId }, data: { currentBalance: { increment: delta } } })
       }
-      const newPaid = paid.add(amount)
+      const newPaid = effectivePaid.add(amount)
       const newStatus = newPaid.gte(transaction.originalAmount) ? 'COMPLETED' : 'PARTIAL'
       await tx.transaction.update({ where: { id: transactionId }, data: { status: newStatus } })
       return { payment, paidAmount: newPaid.toString(), remainingAmount: transaction.originalAmount.sub(newPaid).toString(), status: newStatus }
