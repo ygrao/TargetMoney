@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common'
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common'
 import { PrismaService } from '../prisma/prisma.service'
 
 type CreateWorkspaceInput = {
@@ -39,6 +39,14 @@ export class WorkspacesService {
       },
       include: { members: { select: { role: true, user: { select: { id: true, email: true, name: true } } } } },
     })
+  }
+
+  async getForUser(workspaceId: string, userId: string) {
+    const membership = await this.prisma.workspaceMember.findUnique({
+      where: { userId_workspaceId: { userId, workspaceId } },
+    })
+    if (!membership) throw new ForbiddenException('You do not have access to this workspace')
+    return this.get(workspaceId)
   }
 
   async get(workspaceId: string) {
