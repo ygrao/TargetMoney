@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common'
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common'
 import { PrismaService } from '../prisma/prisma.service'
 
 type AccountInput = {
@@ -14,14 +14,14 @@ type AccountInput = {
 export class AccountsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  list(workspaceId: string) {
+  private async assertMember(workspaceId: string, userId: string) {\n    const membership = await this.prisma.workspaceMember.findUnique({\n      where: { userId_workspaceId: { userId, workspaceId } },\n    })\n    if (!membership) throw new ForbiddenException('You do not have access to this workspace')\n  }\n\n  async list(workspaceId: string, userId: string) {\n    await this.assertMember(workspaceId, userId)
     return this.prisma.account.findMany({
       where: { workspaceId, isArchived: false },
       orderBy: { createdAt: 'asc' },
     })
   }
 
-  create(workspaceId: string, input: AccountInput) {
+  async create(workspaceId: string, userId: string, input: AccountInput) {\n    await this.assertMember(workspaceId, userId)
     return this.prisma.account.create({
       data: {
         workspaceId,
@@ -35,7 +35,7 @@ export class AccountsService {
     })
   }
 
-  async update(workspaceId: string, accountId: string, input: Partial<AccountInput>) {
+  async update(workspaceId: string, accountId: string, userId: string, input: Partial<AccountInput>) {\n    await this.assertMember(workspaceId, userId)
     const account = await this.prisma.account.findFirst({
       where: { id: accountId, workspaceId, isArchived: false },
     })
@@ -53,7 +53,7 @@ export class AccountsService {
     })
   }
 
-  async archive(workspaceId: string, accountId: string) {
+  async archive(workspaceId: string, accountId: string, userId: string) {\n    await this.assertMember(workspaceId, userId)
     const account = await this.prisma.account.findFirst({
       where: { id: accountId, workspaceId, isArchived: false },
     })
