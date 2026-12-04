@@ -28,9 +28,12 @@ services:
   - type: web
     name: targetmoney
     runtime: static
-    region: singapore
     buildCommand: npm install && npm run build --workspace frontend
     staticPublishPath: frontend/dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
     envVars:
       - key: VITE_API_URL
         value: https://targetmoney-api.onrender.com/api
