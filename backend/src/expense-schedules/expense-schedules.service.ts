@@ -104,11 +104,21 @@ export class ExpenseSchedulesService {
     await this.assertMember(workspaceId, userId)
     const existing = await this.prisma.expenseSchedule.findFirst({ where: { id: scheduleId, workspaceId } })
     if (!existing) throw new NotFoundException('Expense schedule not found')
-    if (input.accountId) {
-      const account = await this.prisma.account.findFirst({ where: { id: input.accountId, workspaceId, isArchived: false } })
+    const effectiveAccountId = input.accountId !== undefined ? input.accountId : existing.accountId
+    const effectiveCurrency = (input.currencyCode || existing.currencyCode).toUpperCase()
+    if (!/^[A-Z]{3}$/.test(effectiveCurrency)) throw new BadRequestException('Currency must be a three-letter code')
+    if (input.frequency && !['WEEKLY', 'FORTNIGHTLY', 'MONTHLY', 'QUARTERLY', 'YEARLY'].includes(input.frequency)) throw new BadRequestException('Choose a valid frequency')
+    if (input.interval !== undefined && (!Number.isInteger(input.interval) || input.interval < 1 || input.interval > 24)) throw new BadRequestException('Interval must be between 1 and 24')
+    const effectiveStart = input.startsAt ? new Date(input.startsAt) : existing.startsAt
+    const effectiveEnd = input.endsAt !== undefined ? (input.endsAt ? new Date(input.endsAt) : null) : existing.endsAt
+    if (Number.isNaN(effectiveStart.getTime()) || (effectiveEnd && Number.isNaN(effectiveEnd.getTime()))) throw new BadRequestException('Schedule dates must be valid')
+    if (effectiveEnd && effectiveEnd < effectiveStart) throw new BadRequestException('End date cannot be before start date')
+    if (effectiveAccountId) {
+      const account = await this.prisma.account.findFirst({ where: { id: effectiveAccountId, workspaceId, isArchived: false } })
       if (!account) throw new NotFoundException('Account not found in this workspace')
-      if (account.currencyCode !== (input.currencyCode || existing.currencyCode)) throw new BadRequestException('Schedule currency must match the selected account currency')
+      if (account.currencyCode !== effectiveCurrency) throw new BadRequestException('Schedule currency must match the selected account currency')
     }
+    if (input.description !== undefined && !input.description.trim()) throw new BadRequestException('Description is required')
     const data: Prisma.ExpenseScheduleUpdateInput = {}
     if (input.description !== undefined) data.description = input.description.trim()
     if (input.amount !== undefined) {
