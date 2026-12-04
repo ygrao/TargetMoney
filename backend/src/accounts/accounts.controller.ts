@@ -1,28 +1,48 @@
-import { BadRequestException, Body, Controller, Get, Param, Patch, Post } from '@nestjs/common'
+import { BadRequestException, Body, Controller, Get, Param, Patch, Post, Req, UseGuards } from '@nestjs/common'
+import { Request } from 'express'
+import { JwtAuthGuard } from '../auth/jwt-auth.guard'
 import { AccountsService } from './accounts.service'
 
+type AuthenticatedRequest = Request & { user: { userId: string } }
+type AccountBody = {
+  name?: string
+  type?: 'BANK' | 'CASH' | 'CREDIT_CARD' | 'SAVINGS' | 'OTHER'
+  currencyCode?: string
+  openingBalance?: string
+  openingDate?: string
+  notes?: string
+}
+
+@UseGuards(JwtAuthGuard)
 @Controller('workspaces/:workspaceId/accounts')
 export class AccountsController {
   constructor(private readonly accounts: AccountsService) {}
 
   @Get()
-  list(@Param('workspaceId') workspaceId: string) {
-    return this.accounts.list(workspaceId)
+  list(@Param('workspaceId') workspaceId: string, @Req() req: AuthenticatedRequest) {
+    return this.accounts.list(workspaceId, req.user.userId)
   }
 
   @Post()
-  create(
-    @Param('workspaceId') workspaceId: string,
-    @Body() body: {
-      name?: string
-      type?: 'BANK' | 'CASH' | 'CREDIT_CARD' | 'SAVINGS' | 'OTHER'
-      currencyCode?: string
-      openingBalance?: string
-      openingDate?: string
-      notes?: string
-    },
-  ) {
-    if (!body.name?.trim()) throw new BadRequestException('Account name is required')
+  create(@Param('workspaceId') workspaceId: string, @Body() body: AccountBody, @Req() req: AuthenticatedRequest) {
+    this.validate(body, true)
+    return this.accounts.create(workspaceId, req.user.userId, body as AccountBody & { name: string })
+  }
+
+  @Patch(':accountId')
+  update(@Param('workspaceId') workspaceId: string, @Param('accountId') accountId: string, @Body() body: AccountBody, @Req() req: AuthenticatedRequest) {
+    this.validate(body, false)
+    return this.accounts.update(workspaceId, accountId, req.user.userId, body)
+  }
+
+  @Patch(':accountId/archive')
+  archive(@Param('workspaceId') workspaceId: string, @Param('accountId') accountId: string, @Req() req: AuthenticatedRequest) {
+    return this.accounts.archive(workspaceId, accountId, req.user.userId)
+  }
+
+  private validate(body: AccountBody, creating: boolean) {
+    if (creating && !body.name?.trim()) throw new BadRequestException('Account name is required')
+    if (body.name !== undefined && !body.name.trim()) throw new BadRequestException('Account name cannot be empty')
     if (body.openingBalance !== undefined && !/^-?\d+(\.\d{1,4})?$/.test(body.openingBalance)) {
       throw new BadRequestException('Opening balance must be a valid amount with up to four decimal places')
     }
@@ -32,37 +52,5 @@ export class AccountsController {
     if (body.openingDate && Number.isNaN(Date.parse(body.openingDate))) {
       throw new BadRequestException('Opening date must be a valid date')
     }
-    return this.accounts.create(workspaceId, body as { name: string; type?: 'BANK' | 'CASH' | 'CREDIT_CARD' | 'SAVINGS' | 'OTHER'; currencyCode?: string; openingBalance?: string; openingDate?: string; notes?: string })
-  }
-
-  @Patch(':accountId')
-  update(
-    @Param('workspaceId') workspaceId: string,
-    @Param('accountId') accountId: string,
-    @Body() body: {
-      name?: string
-      type?: 'BANK' | 'CASH' | 'CREDIT_CARD' | 'SAVINGS' | 'OTHER'
-      currencyCode?: string
-      openingBalance?: string
-      openingDate?: string
-      notes?: string
-    },
-  ) {
-    if (body.name !== undefined && !body.name.trim()) throw new BadRequestException('Account name cannot be empty')
-    if (body.openingBalance !== undefined && !/^-?\d+(\\.\d{1,4})?$/.test(body.openingBalance)) {
-      throw new BadRequestException('Opening balance must be a valid amount with up to four decimal places')
-    }
-    if (body.currencyCode && !/^[A-Za-z]{3}$/.test(body.currencyCode)) {
-      throw new BadRequestException('Currency must be a three-letter code')
-    }
-    if (body.openingDate && Number.isNaN(Date.parse(body.openingDate))) {
-      throw new BadRequestException('Opening date must be a valid date')
-    }
-    return this.accounts.update(workspaceId, accountId, body)
-  }
-
-  @Patch(':accountId/archive')
-  archive(@Param('workspaceId') workspaceId: string, @Param('accountId') accountId: string) {
-    return this.accounts.archive(workspaceId, accountId)
   }
 }
