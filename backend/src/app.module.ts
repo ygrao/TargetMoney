@@ -4,6 +4,7 @@ import { AccountsModule } from './accounts/accounts.module'
 import { PrismaModule } from './prisma/prisma.module'
 import { WorkspacesModule } from './workspaces/workspaces.module'
 import { AuthModule } from './auth/auth.module'
+import { TransactionsModule } from './transactions/transactions.module'
 
-@Module({ imports: [PrismaModule, HealthModule, AccountsModule, WorkspacesModule, AuthModule] })
+@Module({ imports: [PrismaModule, HealthModule, AccountsModule, WorkspacesModule, AuthModule, TransactionsModule] })
 export class AppModule {}
