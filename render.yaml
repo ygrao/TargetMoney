@@ -4,8 +4,8 @@ services:
     runtime: node
     region: singapore
     plan: free
-    buildCommand: npm install && npm run db:generate && npm run build --workspace backend
-    startCommand: npm run prisma:push --workspace backend && npm run start --workspace backend
+    buildCommand: npm install --include=dev && npm run db:generate && npm run build --workspace backend
+    startCommand: npm run prisma:push --workspace backend && node backend/dist/main.js
     healthCheckPath: /api/health
     envVars:
       - key: NODE_ENV
@@ -28,7 +28,7 @@ services:
   - type: web
     name: targetmoney
     runtime: static
-    buildCommand: npm install && npm run build --workspace frontend
+    buildCommand: npm install --include=dev && npm run build --workspace frontend
     staticPublishPath: frontend/dist
     routes:
       - type: rewrite
