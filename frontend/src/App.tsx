@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Wallet, Plus, LogOut, LayoutDashboard, ArrowDownLeft, ArrowUpRight, CreditCard, BriefcaseBusiness, Target, Activity, Menu, X, CalendarDays, Coins } from 'lucide-react'
+import { Wallet, Plus, LogOut, LayoutDashboard, ArrowDownLeft, ArrowUpRight, CreditCard, BriefcaseBusiness, Target, Activity, Menu, X, Coins } from 'lucide-react'
 
 const API=import.meta.env.VITE_API_URL||'http://localhost:3000/api'
 type Workspace={id:string;name:string;type:string;baseCurrency?:string;defaultCurrency?:string}
