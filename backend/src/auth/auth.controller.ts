@@ -22,7 +22,7 @@ export class AuthController {
     res.cookie('tm_session', token, {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
+      sameSite: 'none',
       path: '/api',
       maxAge: 60 * 60 * 1000,
     })
@@ -66,7 +66,7 @@ export class AuthController {
     res.cookie('tm_session', token, {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
+      sameSite: 'none',
       path: '/api',
       maxAge: 60 * 60 * 1000,
     })
@@ -84,7 +84,7 @@ export class AuthController {
     res.clearCookie('tm_session', {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
+      sameSite: 'none',
       path: '/api',
     })
     return { success: true }
