@@ -1,5 +1,5 @@
 import { Controller, Get, Req, Res, UseGuards } from '@nestjs/common'
-import { AuthGuard } from '@nestjs/passport'
+import { GoogleAuthGuard } from './google-auth.guard'
 import { JwtService } from '@nestjs/jwt'
 import { Request, Response } from 'express'
 
@@ -10,7 +10,7 @@ export class AuthController {
   constructor(private readonly jwt: JwtService) {}
 
   @Get('google')
-  @UseGuards(AuthGuard('google'))
+  @UseGuards(GoogleAuthGuard)
   googleLogin() {}
 
   @Get('google/callback')
