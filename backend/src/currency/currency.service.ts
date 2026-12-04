@@ -7,7 +7,7 @@ export class CurrencyService {
   constructor(private readonly prisma: PrismaService) {}
 
   private async member(workspaceId: string, userId: string) {
-    const member = await this.prisma.workspaceMember.findUnique({ where: { userId_workspaceId: { userId, workspaceId } } })
+    const member = await this.prisma.workspaceMember.findUnique({ where: { workspaceId_userId: { userId, workspaceId } } })
     if (!member) throw new ForbiddenException('You do not have access to this workspace')
   }
 
@@ -54,7 +54,7 @@ export class CurrencyService {
 
   async rates(workspaceId: string, userId: string) {
     await this.member(workspaceId, userId)
-    return this.prisma.exchangeRate.findMany({ where: { workspaceId }, orderBy: [{ effectiveAt: 'desc' }, { createdAt: 'desc' }], take: 200 })
+    return this.prisma.exchangeRate.findMany({ where: { workspaceId }, orderBy: { effectiveAt: 'desc' }, take: 200 })
   }
 
   private async rate(workspaceId: string, from: string, to: string, at: Date): Promise<number | null> {
