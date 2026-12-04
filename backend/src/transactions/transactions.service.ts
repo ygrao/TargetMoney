@@ -29,11 +29,12 @@ export class TransactionsService {
 
   async list(workspaceId: string, userId: string, type?: 'INCOME' | 'EXPENSE') {
     await this.assertMember(workspaceId, userId)
-    return this.prisma.transaction.findMany({
+    const rows = await this.prisma.transaction.findMany({
       where: { workspaceId, ...(type ? { type } : {}) },
       include: { account: { select: { id: true, name: true, currencyCode: true } } },
       orderBy: [{ transactionDate: 'desc' }, { createdAt: 'desc' }],
     })
+    return rows.map(({ categoryName, ...row }) => ({ ...row, category: categoryName }))
   }
 
   async create(workspaceId: string, userId: string, input: TransactionInput) {
@@ -41,12 +42,14 @@ export class TransactionsService {
     if (!Number.isFinite(Number(input.amount)) || Number(input.amount) <= 0) {
       throw new BadRequestException('Amount must be greater than zero')
     }
+    const currencyCode = (input.currency ?? 'AUD').toUpperCase()
+    if (!/^[A-Z]{3}$/.test(currencyCode)) throw new BadRequestException('Currency must be a three-letter code')
     if (input.accountId) {
       const account = await this.prisma.account.findFirst({
         where: { id: input.accountId, workspaceId, isArchived: false },
       })
       if (!account) throw new NotFoundException('Account not found in this workspace')
-      if (account.currencyCode !== (input.currency ?? account.currencyCode).toUpperCase()) {
+      if (account.currencyCode !== currencyCode) {
         throw new BadRequestException('Transaction currency must match the selected account currency')
       }
     }
@@ -59,9 +62,9 @@ export class TransactionsService {
           type: input.type,
           status,
           description: input.description.trim(),
-          category: input.category?.trim() || null,
+          categoryName: input.category?.trim() || null,
           originalAmount: new Prisma.Decimal(input.amount),
-          currencyCode: (input.currency ?? 'AUD').toUpperCase(),
+          currencyCode,
           transactionDate: new Date(input.transactionDate),
           dueDate: input.dueDate ? new Date(input.dueDate) : null,
           isReimbursable: input.isReimbursable ?? false,
@@ -75,7 +78,7 @@ export class TransactionsService {
           data: { currentBalance: { increment: delta } },
         })
       }
-      return transaction
+      return { ...transaction, category: transaction.categoryName }
     })
   }
 }
