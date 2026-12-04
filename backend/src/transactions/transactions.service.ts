@@ -22,7 +22,7 @@ export class TransactionsService {
 
   private async assertMember(workspaceId: string, userId: string) {
     const member = await this.prisma.workspaceMember.findUnique({
-      where: { userId_workspaceId: { userId, workspaceId } },
+      where: { workspaceId_userId: { userId, workspaceId } },
     })
     if (!member) throw new ForbiddenException('You do not have access to this workspace')
   }
