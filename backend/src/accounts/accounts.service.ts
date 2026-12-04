@@ -16,7 +16,7 @@ export class AccountsService {
 
   private async assertMember(workspaceId: string, userId: string) {
     const membership = await this.prisma.workspaceMember.findUnique({
-      where: { userId_workspaceId: { userId, workspaceId } },
+      where: { workspaceId_userId: { userId, workspaceId } },
     })
     if (!membership) throw new ForbiddenException('You do not have access to this workspace')
   }
