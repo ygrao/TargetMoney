@@ -1,41 +1,31 @@
-import { useState } from 'react'
-import { Activity, ArrowDownLeft, ArrowUpRight, Bell, BriefcaseBusiness, CalendarDays, ChevronDown, CircleHelp, CreditCard, LayoutDashboard, Menu, Plus, Search, Settings, Target, Wallet, X } from 'lucide-react'
-
-const navigation = [
-  ['Dashboard', LayoutDashboard], ['Accounts', Wallet], ['Income', ArrowDownLeft],
-  ['Expenses', ArrowUpRight], ['Loans & repayments', CreditCard], ['Tasks & work', BriefcaseBusiness],
-  ['Budgets & targets', Target], ['Reports', Activity],
-] as const
-
-export default function App() {
-  const [page, setPage] = useState('Dashboard')
-  const [menuOpen, setMenuOpen] = useState(false)
-  return <div className="app-shell">
-    <aside className={menuOpen ? 'sidebar open' : 'sidebar'}>
-      <div className="brand"><span className="brand-mark"><Wallet size={19}/></span>Target<span>Money</span><button className="mobile-close" onClick={() => setMenuOpen(false)}><X size={18}/></button></div>
-      <div className="eyebrow">WORKSPACE</div>
-      <button className="workspace"><b>P</b><span><strong>Personal</strong><small>Personal workspace</small></span><ChevronDown size={15}/></button>
-      <nav>{navigation.map(([label, Icon]) => <button key={label} className={page === label ? 'active' : ''} onClick={() => {setPage(label);setMenuOpen(false)}}><Icon size={18}/>{label}</button>)}</nav>
-      <div className="sidebar-bottom"><button><Settings size={17}/>Settings</button><button><CircleHelp size={17}/>Help & support</button><div className="plan"><i/><span><strong>Free plan</strong><small>Upgrade when you're ready</small></span></div><div className="profile"><b>U</b><span><strong>Your account</strong><small>Signed-in user</small></span></div></div>
-    </aside>
-    {menuOpen && <button className="scrim" aria-label="Close menu" onClick={() => setMenuOpen(false)}/>}
-    <main><header><button className="mobile-menu" onClick={() => setMenuOpen(true)}><Menu/></button><div className="breadcrumb">Workspace <span>/</span> <b>{page}</b></div><div className="header-actions"><button aria-label="Search"><Search/></button><button aria-label="Notifications"><Bell/></button><b>U</b></div></header>
-      <div className="page-content">
-        <section className="page-heading"><div><small>YOUR MONEY, IN ONE PLACE</small><h1>{page}</h1><p>A clearer view of what you earn, spend and have coming up.</p></div><div className="heading-actions"><button className="secondary"><CalendarDays size={15}/>This month <ChevronDown size={14}/></button><button className="primary"><Plus size={16}/>Add transaction</button></div></section>
-        <section className="setup-note"><Activity size={19}/><div><strong>Your workspace is ready to set up</strong><p>This is the first dashboard preview. Account setup and transaction entry are the next development steps.</p></div></section>
-        <section className="summary-grid">
-          {[
-            ['Available balance','—','Add accounts to get started',Wallet,'blue'],
-            ['Income this month','—','Received income appears here',ArrowDownLeft,'green'],
-            ['Expenses this month','—','Paid expenses appear here',ArrowUpRight,'orange'],
-            ['Upcoming commitments','—','Payments and receipts due soon',CalendarDays,'purple'],
-          ].map(([label,value,detail,Icon,tint]) => <article className="summary-card" key={String(label)}><div className="summary-label">{String(label)}<span className={`icon-tint ${tint}`}><Icon size={17}/></span></div><strong>{String(value)}</strong><small>{String(detail)}</small></article>)}
-        </section>
-        <section className="dashboard-grid"><article className="panel"><div className="panel-heading"><div><h2>Cash flow</h2><p>Your income and expenses over time</p></div><button>View report →</button></div><div className="empty-chart"><Activity size={26}/><strong>No cash-flow data yet</strong><small>Add income and expenses to see your cash flow.</small></div></article>
-          <article className="panel"><div className="panel-heading"><div><h2>Earnings target</h2><p>Track progress towards your goal</p></div><Target size={19}/></div><div className="empty-target"><span><Target size={25}/></span><strong>Set your first target</strong><small>Choose a daily or weekly earnings goal.</small><button className="secondary">Create target</button></div></article></section>
-        <section className="dashboard-grid lower"><article className="panel"><div className="panel-heading"><div><h2>Upcoming commitments</h2><p>Payments and receipts due soon</p></div><button>See all →</button></div><div className="empty-row">Nothing scheduled yet</div></article><article className="panel"><div className="panel-heading"><div><h2>Recent activity</h2><p>Your latest transactions</p></div><button>See all →</button></div><div className="empty-row">Your transactions will appear here</div></article></section>
-        <footer>TargetMoney <span>·</span> Build a better picture of your money.</footer>
-      </div>
-    </main>
-  </div>
+import { useEffect, useState } from 'react'
+import { Wallet, Plus, LogOut, LayoutDashboard, ArrowDownLeft, ArrowUpRight, CreditCard, BriefcaseBusiness, Target, Activity, Menu, X } from 'lucide-react'
+const API=import.meta.env.VITE_API_URL||'http://localhost:3000/api'
+type Workspace={id:string;name:string;type:string;baseCurrency:string}
+type Account={id:string;name:string;type:string;currencyCode:string;openingBalance:string;currentBalance:string}
+export default function App(){
+ const [token,setToken]=useState(localStorage.getItem('tm_token')||'')
+ const [workspaces,setWorkspaces]=useState<Workspace[]>([])
+ const [wid,setWid]=useState('')
+ const [accounts,setAccounts]=useState<Account[]>([])
+ const [page,setPage]=useState('Dashboard')
+ const [error,setError]=useState('')
+ const [showWs,setShowWs]=useState(false),[showAcc,setShowAcc]=useState(false),[menu,setMenu]=useState(false)
+ const [wsName,setWsName]=useState('Personal'),[wsType,setWsType]=useState('PERSONAL')
+ const [accName,setAccName]=useState(''),[accType,setAccType]=useState('BANK'),[currency,setCurrency]=useState('AUD'),[balance,setBalance]=useState('0')
+ const active=workspaces.find(w=>w.id===wid)
+ const api=async(path:string,init:RequestInit={})=>{const r=await fetch(API+path,{...init,headers:{'Content-Type':'application/json',Authorization:'Bearer '+token,...init.headers}});if(!r.ok){const d=await r.json().catch(()=>({}));throw Error(d.message||'Request failed: '+r.status)}return r.json()}
+ const load=async()=>{try{setError('');const list=await api('/workspaces') as Workspace[];setWorkspaces(list);const w=list.find(x=>x.id===wid)||list[0];if(w){setWid(w.id);setAccounts(await api('/workspaces/'+w.id+'/accounts'))}else setAccounts([])}catch(e){setError(e instanceof Error?e.message:'Could not load data')}}
+ useEffect(()=>{const p=new URLSearchParams(location.search),t=p.get('token');if(t){localStorage.setItem('tm_token',t);setToken(t);history.replaceState({},'',location.pathname)}},[])
+ useEffect(()=>{if(token)void load()},[token])
+ useEffect(()=>{if(token&&wid)api('/workspaces/'+wid+'/accounts').then(setAccounts).catch(e=>setError(e.message))},[wid])
+ const logout=()=>{localStorage.removeItem('tm_token');setToken('');setWorkspaces([]);setAccounts([])}
+ const submitWs=async(e:React.FormEvent)=>{e.preventDefault();try{const w=await api('/workspaces',{method:'POST',body:JSON.stringify({name:wsName,type:wsType,baseCurrency:'AUD'})});setWorkspaces(v=>[...v,w]);setWid(w.id);setShowWs(false)}catch(e){setError(e instanceof Error?e.message:'Could not create workspace')}}
+ const submitAcc=async(e:React.FormEvent)=>{e.preventDefault();if(!active)return;try{await api('/workspaces/'+wid+'/accounts',{method:'POST',body:JSON.stringify({name:accName,type:accType,currencyCode:currency,openingBalance:balance})});setShowAcc(false);setAccName('');await load()}catch(e){setError(e instanceof Error?e.message:'Could not save account')}}
+ if(!token)return <div className="auth-screen"><div className="auth-card"><div className="brand"><span className="brand-mark"><Wallet/></span>TargetMoney</div><h1>Take control of your money.</h1><p>Manage accounts, income, expenses and cash flow in one place.</p><a className="primary google-login" href={API+'/auth/google'}>Continue with Google</a><small>Your financial workspace is private to your account.</small></div></div>
+ const items=[['Dashboard',LayoutDashboard],['Accounts',Wallet],['Income',ArrowDownLeft],['Expenses',ArrowUpRight],['Loans & repayments',CreditCard],['Tasks & work',BriefcaseBusiness],['Budgets & targets',Target],['Reports',Activity]] as const
+ const total=accounts.reduce((n,a)=>n+Number(a.currentBalance||a.openingBalance||0),0)
+ return <div className="app-shell"><aside className={menu?'sidebar open':'sidebar'}><div className="brand"><span className="brand-mark"><Wallet/></span>TargetMoney<button className="mobile-close" onClick={()=>setMenu(false)}><X/></button></div><div className="eyebrow">WORKSPACE</div><button className="workspace" onClick={()=>setShowWs(true)}>{active?.name||'Create workspace'} +</button><nav>{items.map(([name,Icon])=><button key={name} className={page===name?'active':''} onClick={()=>{setPage(name);setMenu(false)}}><Icon size={18}/>{name}</button>)}</nav><div className="sidebar-bottom"><button onClick={logout}><LogOut size={17}/>Sign out</button></div></aside>{menu&&<button className="scrim" onClick={()=>setMenu(false)}/>}<main><header><button className="mobile-menu" onClick={()=>setMenu(true)}><Menu/></button><div className="breadcrumb">Workspace / <b>{page}</b></div></header><div className="page-content"><section className="page-heading"><div><small>YOUR MONEY, IN ONE PLACE</small><h1>{page}</h1><p>Manage your finances in one place.</p></div>{page==='Accounts'&&<button className="primary" onClick={()=>setShowAcc(true)}><Plus size={16}/>Add account</button>}</section>{error&&<div className="error-banner">{error}</div>}{!active?<section className="panel"><h2>Create your first workspace</h2><button className="primary" onClick={()=>setShowWs(true)}>Create workspace</button></section>:page==='Accounts'?<section className="panel"><div className="panel-heading"><div><h2>Your accounts</h2><p>Opening balances and currencies</p></div></div>{accounts.length?accounts.map(a=><div className="account-row" key={a.id}><Wallet/><div><strong>{a.name}</strong><small>{a.type} · {a.currencyCode}</small></div><b>{new Intl.NumberFormat(undefined,{style:'currency',currency:a.currencyCode}).format(Number(a.currentBalance||a.openingBalance))}</b></div>):<div className="empty-row">No accounts yet. Add an account to get started.</div>}</section>:page==='Dashboard'?<><section className="summary-grid"><article className="summary-card"><small>Available balance</small><strong>{new Intl.NumberFormat(undefined,{style:'currency',currency:active.baseCurrency}).format(total)}</strong></article><article className="summary-card"><small>Accounts</small><strong>{accounts.length}</strong></article><article className="summary-card"><small>Income this month</small><strong>—</strong></article><article className="summary-card"><small>Expenses this month</small><strong>—</strong></article></section><section className="panel"><h2>Get started</h2><p>Add accounts, then record income and expenses.</p><button className="primary" onClick={()=>{setPage('Accounts');setShowAcc(true)}}><Plus size={16}/>Add your first account</button></section></>:<section className="panel"><div className="empty-row">{page} is in development.</div></section>}<footer>TargetMoney · Build a better picture of your money.</footer></div></main>
+ {showWs&&<div className="modal-backdrop"><form className="modal-card" onSubmit={submitWs}><button type="button" className="modal-close" onClick={()=>setShowWs(false)}>×</button><h2>Create workspace</h2><label>Name<input required value={wsName} onChange={e=>setWsName(e.target.value)}/></label><label>Type<select value={wsType} onChange={e=>setWsType(e.target.value)}><option value="PERSONAL">Personal</option><option value="BUSINESS">Business</option></select></label><button className="primary">Create workspace</button></form></div>}
+ {showAcc&&<div className="modal-backdrop"><form className="modal-card" onSubmit={submitAcc}><button type="button" className="modal-close" onClick={()=>setShowAcc(false)}>×</button><h2>Add account</h2><label>Account name<input required value={accName} onChange={e=>setAccName(e.target.value)}/></label><label>Type<select value={accType} onChange={e=>setAccType(e.target.value)}><option value="BANK">Bank</option><option value="SAVINGS">Savings</option><option value="CASH">Cash</option><option value="CREDIT_CARD">Credit card</option><option value="OTHER">Other</option></select></label><label>Currency<input required maxLength={3} value={currency} onChange={e=>setCurrency(e.target.value.toUpperCase())}/></label><label>Opening balance<input required type="number" step="0.0001" value={balance} onChange={e=>setBalance(e.target.value)}/></label><button className="primary">Save account</button></form></div>}</div>
 }
