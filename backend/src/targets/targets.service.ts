@@ -45,6 +45,8 @@ export class TargetsService {
   async summary(workspaceId: string, userId: string) {
     await this.assertMember(workspaceId, userId)
     const now = new Date()
+    const workspace = await this.prisma.workspace.findUnique({ where: { id: workspaceId }, select: { defaultCurrency: true } })
+    const taskCurrency = workspace?.defaultCurrency ?? 'AUD'
     const monday = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
     const day = monday.getUTCDay()
     monday.setUTCDate(monday.getUTCDate() - ((day + 6) % 7))
@@ -54,7 +56,7 @@ export class TargetsService {
     const incomes = await this.prisma.transaction.findMany({ where: { workspaceId, type: 'INCOME', status: { in: ['PARTIAL','COMPLETED'] }, taskId: null, transactionDate: { gte: monday, lt: sunday } }, include: { payments: true } })
     const earnings = new Map<string, number>()
     for (const task of rows) if (task.actualWages) {
-      const key = 'AUD'
+      const key = taskCurrency
       earnings.set(key, (earnings.get(key) ?? 0) + Number(task.actualWages))
     }
     for (const tx of incomes) {
