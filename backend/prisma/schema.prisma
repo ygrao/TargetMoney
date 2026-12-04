@@ -93,6 +93,7 @@ model Workspace {
   budgets               Budget[]
   earningsTargets       EarningsTarget[]
   exchangeRates         ExchangeRate[]
+  expenseSchedules      ExpenseSchedule[]
 }
 
 model WorkspaceMember {
@@ -161,6 +162,7 @@ model Transaction {
   isReimbursable       Boolean           @default(false)
   taskId               String?
   recurrenceId         String?
+  expenseScheduleId   String?
   createdAt            DateTime          @default(now())
   updatedAt            DateTime          @updatedAt
   workspace            Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
@@ -172,9 +174,11 @@ model Transaction {
   task                 WorkTask?         @relation(fields: [taskId], references: [id], onDelete: SetNull)
   payments             TransactionPayment[]
   recurrence           Recurrence?       @relation(fields: [recurrenceId], references: [id], onDelete: SetNull)
+  expenseSchedule      ExpenseSchedule?  @relation(fields: [expenseScheduleId], references: [id], onDelete: SetNull)
   @@index([workspaceId, transactionDate])
   @@index([workspaceId, dueDate, status])
   @@index([accountId, transactionDate])
+  @@unique([expenseScheduleId, transactionDate])
 }
 
 model TransactionPayment {
@@ -280,4 +284,27 @@ model ExchangeRate {
   workspace     Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   @@unique([workspaceId, baseCurrency, quoteCurrency, effectiveAt])
   @@index([workspaceId, effectiveAt])
+}
+
+
+model ExpenseSchedule {
+  id          String             @id @default(cuid())
+  workspaceId String
+  description String
+  categoryName String?
+  amount      Decimal            @db.Decimal(19,4)
+  currencyCode String
+  accountId   String?
+  frequency   RecurrenceFrequency
+  interval    Int                @default(1)
+  startsAt    DateTime
+  endsAt      DateTime?
+  nextDate    DateTime?
+  isActive    Boolean            @default(true)
+  notes       String?
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+  workspace   Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  transactions Transaction[]
+  @@index([workspaceId, isActive])
 }
