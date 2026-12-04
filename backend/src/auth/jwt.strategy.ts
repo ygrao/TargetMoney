@@ -9,7 +9,13 @@ if (!jwtSecret) throw new Error('JWT_SECRET must be configured in production')
 export class JwtStrategy extends PassportStrategy(Strategy) {
   constructor() {
     super({
-      jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
+      jwtFromRequest: (request) => {
+        if (request?.cookies?.tm_session) return request.cookies.tm_session
+        const cookieHeader = request?.headers?.cookie
+        const sessionCookie = cookieHeader?.split(';').map((part: string) => part.trim()).find((part: string) => part.startsWith('tm_session='))
+        if (sessionCookie) return decodeURIComponent(sessionCookie.slice('tm_session='.length))
+        return ExtractJwt.fromAuthHeaderAsBearerToken()(request)
+      },
       ignoreExpiration: false,
       secretOrKey: jwtSecret,
     })
