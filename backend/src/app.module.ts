@@ -8,6 +8,7 @@ import { TransactionsModule } from './transactions/transactions.module'
 import { CurrencyModule } from './currency/currency.module'
 import { LoansModule } from './loans/loans.module'
 import { TasksModule } from './tasks/tasks.module'
+import { TargetsModule } from './targets/targets.module'
 
-@Module({ imports: [PrismaModule, HealthModule, AccountsModule, WorkspacesModule, AuthModule, TransactionsModule, CurrencyModule, LoansModule, TasksModule] })
+@Module({ imports: [PrismaModule, HealthModule, AccountsModule, WorkspacesModule, AuthModule, TransactionsModule, CurrencyModule, LoansModule, TasksModule, TargetsModule] })
 export class AppModule {}
