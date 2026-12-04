@@ -22,7 +22,7 @@ export class TargetsController {
   private validate(body: TargetBody, creating: boolean) {
     if (creating && (!body.name?.trim() || !body.period || !body.targetAmount || !body.currencyCode || !body.startsAt)) throw new BadRequestException('Name, period, target amount, currency and start date are required')
     if (body.period && !['DAILY','WEEKLY'].includes(body.period)) throw new BadRequestException('Period must be DAILY or WEEKLY')
-    if (body.targetAmount !== undefined && (!/^\\d+(?:\\.\\d{1,4})?$/.test(body.targetAmount) || Number(body.targetAmount) <= 0)) throw new BadRequestException('Target amount must be positive')
+    if (body.targetAmount !== undefined && (!/^\d+(?:\.\d{1,4})?$/.test(body.targetAmount) || Number(body.targetAmount) <= 0)) throw new BadRequestException('Target amount must be positive')
     if (body.availableDays && (!body.availableDays.length || body.availableDays.some(d => !Number.isInteger(d) || d < 0 || d > 6))) throw new BadRequestException('Select at least one valid workday')
     if (body.startsAt && Number.isNaN(Date.parse(body.startsAt))) throw new BadRequestException('Start date must be valid')
     if (body.endsAt && Number.isNaN(Date.parse(body.endsAt))) throw new BadRequestException('End date must be valid')
