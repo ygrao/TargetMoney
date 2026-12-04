@@ -114,6 +114,7 @@ model Account {
   type           AccountType @default(BANK)
   currencyCode   String      @default("AUD")
   openingBalance Decimal     @default(0) @db.Decimal(19,4)
+  currentBalance Decimal    @default(0) @db.Decimal(19,4)
   openingDate    DateTime    @default(now())
   notes          String?
   isArchived     Boolean     @default(false)
