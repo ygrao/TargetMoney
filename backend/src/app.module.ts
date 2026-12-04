@@ -10,6 +10,7 @@ import { LoansModule } from './loans/loans.module'
 import { TasksModule } from './tasks/tasks.module'
 import { TargetsModule } from './targets/targets.module'
 import { ExpenseSchedulesModule } from './expense-schedules/expense-schedules.module'
+import { ForecastModule } from './forecast/forecast.module'
 
-@Module({ imports: [PrismaModule, HealthModule, AccountsModule, WorkspacesModule, AuthModule, TransactionsModule, CurrencyModule, LoansModule, TasksModule, TargetsModule, ExpenseSchedulesModule] })
+@Module({ imports: [PrismaModule, HealthModule, AccountsModule, WorkspacesModule, AuthModule, TransactionsModule, CurrencyModule, LoansModule, TasksModule, TargetsModule, ExpenseSchedulesModule, ForecastModule] })
 export class AppModule {}
