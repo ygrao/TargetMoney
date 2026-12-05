@@ -51,7 +51,7 @@ export class TargetsService {
     const monday = new Date(today)
     monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7))
     const sunday = new Date(monday); sunday.setUTCDate(sunday.getUTCDate() + 7)
-    const [targets, rows, incomes, accounts, commitments, unallocatedTransactions] = await Promise.all([
+    const [targets, rows, incomes, accounts, commitments, futureIncome, unallocatedTransactions] = await Promise.all([
       this.prisma.earningsTarget.findMany({ where: { workspaceId, isActive: true, startsAt: { lte: now }, OR: [{ endsAt: null }, { endsAt: { gte: now } }] } }),
       this.prisma.workTask.findMany({ where: { workspaceId, taskDate: { gte: monday, lt: sunday }, status: 'COMPLETED' } }),
       this.prisma.transaction.findMany({ where: { workspaceId, type: 'INCOME', status: { in: ['PARTIAL','COMPLETED'] }, taskId: null, OR: [{ payments: { some: { paidAt: { gte: monday, lt: sunday } } } }, { payments: { none: {} }, transactionDate: { gte: monday, lt: sunday } }] }, include: { payments: { where: { paidAt: { gte: monday, lt: sunday } } } } }),
@@ -59,6 +59,11 @@ export class TargetsService {
       this.prisma.transaction.findMany({
         where: { workspaceId, type: { in: ['EXPENSE', 'LOAN_REPAYMENT'] }, status: { in: ['EXPECTED', 'PARTIAL', 'OVERDUE'] } },
         include: { payments: { select: { amount: true } }, loan: { select: { name: true } } },
+        orderBy: [{ dueDate: 'asc' }, { transactionDate: 'asc' }],
+      }),
+      this.prisma.transaction.findMany({
+        where: { workspaceId, type: 'INCOME', status: { in: ['EXPECTED', 'PARTIAL', 'OVERDUE'] } },
+        include: { payments: { select: { amount: true } } },
         orderBy: [{ dueDate: 'asc' }, { transactionDate: 'asc' }],
       }),
       this.prisma.transaction.findMany({
@@ -95,6 +100,7 @@ export class TargetsService {
       return count
     }
     const pendingByCurrency = new Map<string, { id: string; description: string; type: string; dueDate: Date; amount: number }[]>()
+    const incomingByCurrency = new Map<string, { dueDate: Date; amount: number; confirmed: boolean }[]>()
     for (const tx of commitments) {
       const paid = tx.payments.reduce((sum, p) => sum + Number(p.amount), 0)
       const remaining = Math.max(0, Number(tx.originalAmount) - paid)
@@ -106,36 +112,65 @@ export class TargetsService {
       list.push({ id: tx.id, description: tx.description || (tx.loan?.name ? 'Loan repayment – ' + tx.loan.name : 'Upcoming payment'), type: tx.type, dueDate, amount: remaining })
       pendingByCurrency.set(tx.currencyCode, list)
     }
+    for (const tx of futureIncome) {
+      const paid = tx.payments.reduce((sum, p) => sum + Number(p.amount), 0)
+      const remaining = Math.max(0, Number(tx.originalAmount) - paid)
+      if (remaining <= 0) continue
+      const rawDue = tx.dueDate ?? tx.transactionDate
+      const parsed = new Date(Date.UTC(rawDue.getUTCFullYear(), rawDue.getUTCMonth(), rawDue.getUTCDate()))
+      const dueDate = parsed < today ? today : parsed
+      const list = incomingByCurrency.get(tx.currencyCode) ?? []
+      list.push({ dueDate, amount: remaining, confirmed: tx.isConfirmed })
+      incomingByCurrency.set(tx.currencyCode, list)
+    }
     const expenseRequirements: any[] = []
     const consolidatedRequirements = [...pendingByCurrency.entries()].map(([currencyCode, items]) => {
       items.sort((a, b) => a.dueDate.getTime() - b.dueDate.getTime())
       const availableBalance = balanceByCurrency.get(currencyCode) ?? 0
       let cumulativeOutflows = 0
       let previousRequired = 0
+      let previousExpectedRequired = 0
+      const incoming = (incomingByCurrency.get(currencyCode) ?? []).sort((a,b) => a.dueDate.getTime()-b.dueDate.getTime())
       const workdays = workdaysFor(currencyCode)
       const expenseRows = items.map(item => {
         cumulativeOutflows += item.amount
-        const requiredByDate = Math.max(0, cumulativeOutflows - availableBalance)
+        const incomeByDate = incoming.filter(receipt => receipt.dueDate <= item.dueDate)
+        const confirmedIncome = incomeByDate.filter(receipt => receipt.confirmed).reduce((sum, receipt) => sum + receipt.amount, 0)
+        const expectedIncome = incomeByDate.reduce((sum, receipt) => sum + receipt.amount, 0)
+        const requiredByDate = Math.max(0, cumulativeOutflows - availableBalance - confirmedIncome)
+        const expectedRequiredByDate = Math.max(0, cumulativeOutflows - availableBalance - expectedIncome)
         const additionalEarnings = Math.max(0, requiredByDate - previousRequired)
+        const expectedAdditionalEarnings = Math.max(0, expectedRequiredByDate - previousExpectedRequired)
         previousRequired = Math.max(previousRequired, requiredByDate)
+        previousExpectedRequired = Math.max(previousExpectedRequired, expectedRequiredByDate)
         const remainingWorkdays = countWorkdays(today, item.dueDate, workdays)
         const row = {
           id: item.id, description: item.description, type: item.type, dueDate: item.dueDate.toISOString(), currencyCode,
           remainingAmount: Number(item.amount.toFixed(2)), availableBalance: Number(availableBalance.toFixed(2)),
+          confirmedIncomingByDate: Number(confirmedIncome.toFixed(2)), expectedIncomingByDate: Number(expectedIncome.toFixed(2)),
           requiredByDate: Number(requiredByDate.toFixed(2)), additionalEarnings: Number(additionalEarnings.toFixed(2)),
+          expectedRequiredByDate: Number(expectedRequiredByDate.toFixed(2)), expectedAdditionalEarnings: Number(expectedAdditionalEarnings.toFixed(2)),
           remainingWorkdays, requiredPerWorkday: Number((remainingWorkdays > 0 ? requiredByDate / remainingWorkdays : requiredByDate).toFixed(2)),
+          expectedRequiredPerWorkday: Number((remainingWorkdays > 0 ? expectedRequiredByDate / remainingWorkdays : expectedRequiredByDate).toFixed(2)),
         }
         expenseRequirements.push(row)
         return row
       })
       const totalOutflows = items.reduce((sum, item) => sum + item.amount, 0)
-      const consolidatedRequired = Math.max(0, totalOutflows - availableBalance)
       const finalDueDate = items[items.length - 1]?.dueDate ?? today
+      const incomingByFinalDate = incoming.filter(receipt => receipt.dueDate <= finalDueDate)
+      const confirmedIncoming = incomingByFinalDate.filter(receipt => receipt.confirmed).reduce((sum, receipt) => sum + receipt.amount, 0)
+      const expectedIncoming = incomingByFinalDate.reduce((sum, receipt) => sum + receipt.amount, 0)
+      const consolidatedRequired = Math.max(0, totalOutflows - availableBalance - confirmedIncoming)
+      const expectedConsolidatedRequired = Math.max(0, totalOutflows - availableBalance - expectedIncoming)
       const remainingWorkdays = countWorkdays(today, finalDueDate, workdays)
       return {
         currencyCode, availableBalance: Number(availableBalance.toFixed(2)), upcomingOutflows: Number(totalOutflows.toFixed(2)),
-        consolidatedRequired: Number(consolidatedRequired.toFixed(2)), dueDate: finalDueDate.toISOString(), remainingWorkdays,
+        confirmedIncoming: Number(confirmedIncoming.toFixed(2)), expectedIncoming: Number(expectedIncoming.toFixed(2)),
+        consolidatedRequired: Number(consolidatedRequired.toFixed(2)), expectedConsolidatedRequired: Number(expectedConsolidatedRequired.toFixed(2)),
+        dueDate: finalDueDate.toISOString(), remainingWorkdays,
         requiredPerWorkday: Number((remainingWorkdays > 0 ? consolidatedRequired / remainingWorkdays : consolidatedRequired).toFixed(2)),
+        expectedRequiredPerWorkday: Number((remainingWorkdays > 0 ? expectedConsolidatedRequired / remainingWorkdays : expectedConsolidatedRequired).toFixed(2)),
         expenses: expenseRows,
       }
     }).sort((a, b) => a.currencyCode.localeCompare(b.currencyCode))
