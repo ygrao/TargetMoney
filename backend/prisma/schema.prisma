@@ -64,6 +64,13 @@ enum TaskStatus {
   CANCELLED
 }
 
+enum JobPayType {
+  HOURLY
+  DAILY
+  PER_JOB
+  PER_KILOMETRE
+}
+
 model User {
   id           String       @id @default(cuid())
   email        String       @unique
@@ -94,6 +101,7 @@ model Workspace {
   earningsTargets       EarningsTarget[]
   exchangeRates         ExchangeRate[]
   expenseSchedules      ExpenseSchedule[]
+  jobPayRates           JobPayRate[]
 }
 
 model WorkspaceMember {
@@ -231,6 +239,13 @@ model WorkTask {
   taskDate       DateTime
   expectedWages  Decimal?   @db.Decimal(19,4)
   actualWages    Decimal?   @db.Decimal(19,4)
+  expectedHours  Decimal?   @db.Decimal(8,2)
+  actualHours    Decimal?   @db.Decimal(8,2)
+  payRateId      String?
+  payType        JobPayType?
+  appliedPayRate Decimal?   @db.Decimal(19,4)
+  workQuantity   Decimal?   @db.Decimal(10,2)
+  payRate        JobPayRate? @relation(fields: [payRateId], references: [id], onDelete: SetNull)
   kilometres     Decimal?   @db.Decimal(10,2)
   kilometreRate  Decimal?   @db.Decimal(10,4)
   reimbursement Decimal?   @db.Decimal(19,4)
@@ -241,6 +256,25 @@ model WorkTask {
   workspace      Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   transactions   Transaction[]
   @@index([workspaceId, taskDate])
+  @@index([payRateId])
+}
+
+model JobPayRate {
+  id          String     @id @default(cuid())
+  workspaceId String
+  clientName  String
+  jobTitle    String
+  payType     JobPayType @default(HOURLY)
+  rate        Decimal    @db.Decimal(19,4)
+  currencyCode String    @default("AUD")
+  isActive    Boolean    @default(true)
+  notes       String?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  workspace   Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  tasks       WorkTask[]
+  @@index([workspaceId, isActive])
+  @@index([workspaceId, clientName, jobTitle])
 }
 
 model Budget {
