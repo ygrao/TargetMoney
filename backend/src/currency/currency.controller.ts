@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Param, Patch, Post, Req, UseGuards } from '@nestjs/common'
+import { BadRequestException, Body, Controller, Delete, Get, Param, Patch, Post, Req, UseGuards } from '@nestjs/common'
 import { Request } from 'express'
 import { JwtAuthGuard } from '../auth/jwt-auth.guard'
 import { CurrencyService } from './currency.service'
@@ -25,6 +25,11 @@ export class CurrencyController {
   addRate(@Param('workspaceId') id: string, @Req() req: AuthRequest, @Body() body: { baseCurrency?: string; quoteCurrency?: string; rate?: string; effectiveAt?: string; source?: string }) {
     if (!body.baseCurrency || !body.quoteCurrency || !body.rate || !body.effectiveAt) throw new BadRequestException('Base currency, quote currency, rate and effective date are required')
     return this.currency.addRate(id, req.user.userId, body as { baseCurrency: string; quoteCurrency: string; rate: string; effectiveAt: string; source?: string })
+  }
+
+  @Delete('rates/:rateId')
+  removeRate(@Param('workspaceId') id: string, @Param('rateId') rateId: string, @Req() req: AuthRequest) {
+    return this.currency.removeRate(id, req.user.userId, rateId)
   }
 
   @Get('summary')
