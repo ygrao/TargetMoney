@@ -52,7 +52,7 @@ export class TargetsService {
     const monday = new Date(today)
     monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7))
     const sunday = new Date(monday); sunday.setUTCDate(sunday.getUTCDate() + 7)
-    const [targets, rows, incomes, accounts, commitments] = await Promise.all([
+    const [targets, rows, incomes, accounts, commitments, unallocatedTransactions] = await Promise.all([
       this.prisma.earningsTarget.findMany({ where: { workspaceId, isActive: true, startsAt: { lte: now }, OR: [{ endsAt: null }, { endsAt: { gte: now } }] } }),
       this.prisma.workTask.findMany({ where: { workspaceId, taskDate: { gte: monday, lt: sunday }, status: 'COMPLETED' } }),
       this.prisma.transaction.findMany({ where: { workspaceId, type: 'INCOME', status: { in: ['PARTIAL','COMPLETED'] }, taskId: null, OR: [{ payments: { some: { paidAt: { gte: monday, lt: sunday } } } }, { payments: { none: {} }, transactionDate: { gte: monday, lt: sunday } }] }, include: { payments: { where: { paidAt: { gte: monday, lt: sunday } } } } }),
@@ -61,6 +61,10 @@ export class TargetsService {
         where: { workspaceId, type: { in: ['EXPENSE', 'LOAN_REPAYMENT'] }, status: { in: ['EXPECTED', 'PARTIAL', 'OVERDUE'] } },
         include: { payments: { select: { amount: true } }, loan: { select: { name: true } } },
         orderBy: [{ dueDate: 'asc' }, { transactionDate: 'asc' }],
+      }),
+      this.prisma.transaction.findMany({
+        where: { workspaceId, type: { in: ['INCOME', 'EXPENSE', 'LOAN_REPAYMENT'] }, OR: [{ payments: { some: { accountId: null } } }, { payments: { none: {} }, accountId: null, status: 'COMPLETED' }] },
+        include: { payments: { where: { accountId: null }, select: { amount: true } } },
       }),
     ])
     const earnings = new Map<string, number>()
@@ -71,6 +75,12 @@ export class TargetsService {
     }
     const balanceByCurrency = new Map<string, number>()
     for (const account of accounts) balanceByCurrency.set(account.currencyCode, (balanceByCurrency.get(account.currencyCode) ?? 0) + Number(account.currentBalance))
+    // Payments without an account are tracked as unallocated cash so they still affect the available-funds calculation.
+    for (const tx of unallocatedTransactions) {
+      const amount = tx.payments.length ? tx.payments.reduce((sum, payment) => sum + Number(payment.amount), 0) : Number(tx.originalAmount)
+      const direction = tx.type === 'INCOME' ? 1 : -1
+      balanceByCurrency.set(tx.currencyCode, (balanceByCurrency.get(tx.currencyCode) ?? 0) + direction * amount)
+    }
     const workdaysFor = (currencyCode: string): number[] => {
       const target = targets.find(t => t.currencyCode === currencyCode)
       const raw = target?.availableDays
