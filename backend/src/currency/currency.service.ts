@@ -60,11 +60,13 @@ export class CurrencyService {
   private async rate(workspaceId: string, from: string, to: string, at: Date, mode: string): Promise<number | null> {
     if (from === to) return 1
     const effectiveAt = mode === 'CURRENT' ? new Date() : at
-    const direct = await this.prisma.exchangeRate.findFirst({ where: { workspaceId, baseCurrency: from, quoteCurrency: to, effectiveAt: { lte: effectiveAt } }, orderBy: { effectiveAt: 'desc' } })
+    const [direct, inverse] = await Promise.all([
+      this.prisma.exchangeRate.findFirst({ where: { workspaceId, baseCurrency: from, quoteCurrency: to, effectiveAt: { lte: effectiveAt } }, orderBy: { effectiveAt: 'desc' } }),
+      this.prisma.exchangeRate.findFirst({ where: { workspaceId, baseCurrency: to, quoteCurrency: from, effectiveAt: { lte: effectiveAt } }, orderBy: { effectiveAt: 'desc' } }),
+    ])
+    if (direct && inverse) return direct.effectiveAt >= inverse.effectiveAt ? Number(direct.rate) : 1 / Number(inverse.rate)
     if (direct) return Number(direct.rate)
-    const inverse = await this.prisma.exchangeRate.findFirst({ where: { workspaceId, baseCurrency: to, quoteCurrency: from, effectiveAt: { lte: effectiveAt } }, orderBy: { effectiveAt: 'desc' } })
-    if (inverse) return 1 / Number(inverse.rate)
-    return null
+    return inverse ? 1 / Number(inverse.rate) : null
   }
 
   async summary(workspaceId: string, userId: string) {
