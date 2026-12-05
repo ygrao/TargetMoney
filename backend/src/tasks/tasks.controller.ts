@@ -35,7 +35,7 @@ export class TasksController {
     if (body.taskDate && Number.isNaN(Date.parse(body.taskDate))) throw new BadRequestException('Task date must be valid')
     for (const key of ['expectedWages','actualWages','expectedHours','actualHours','appliedPayRate','workQuantity','kilometres','kilometreRate','reimbursement'] as const) {
       const value = body[key]
-      if (value !== undefined && value !== '' && (!/^\\d+(?:\\.\\d{1,4})?$/.test(value) || Number(value) < 0)) throw new BadRequestException(key + ' must be zero or a positive amount')
+      if (value !== undefined && value !== '' && (!/^\d+(?:\.\d{1,4})?$/.test(value) || Number(value) < 0)) throw new BadRequestException(key + ' must be zero or a positive amount')
     }
     if (body.payType && !['HOURLY','DAILY','PER_JOB','PER_KILOMETRE'].includes(body.payType)) throw new BadRequestException('Invalid pay type')
     if (body.status && !['PLANNED','COMPLETED','CANCELLED'].includes(body.status)) throw new BadRequestException('Invalid task status')
