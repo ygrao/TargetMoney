@@ -1,6 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common'
 import { Prisma, TargetPeriod } from '@prisma/client'
 import { PrismaService } from '../prisma/prisma.service'
+import { calculateEarningRequirement, remainingAmount } from '../finance/finance-calculations'
 
 type TargetInput = { name?: string; period?: TargetPeriod; targetAmount?: string; currencyCode?: string; availableDays?: number[]; startsAt?: string; endsAt?: string | null; isActive?: boolean }
 
@@ -103,7 +104,7 @@ export class TargetsService {
     const incomingByCurrency = new Map<string, { dueDate: Date; amount: number; confirmed: boolean }[]>()
     for (const tx of commitments) {
       const paid = tx.payments.reduce((sum, p) => sum + Number(p.amount), 0)
-      const remaining = Math.max(0, Number(tx.originalAmount) - paid)
+      const remaining = remainingAmount(Number(tx.originalAmount), paid)
       if (remaining <= 0) continue
       const rawDue = tx.dueDate ?? tx.transactionDate
       const due = new Date(Date.UTC(rawDue.getUTCFullYear(), rawDue.getUTCMonth(), rawDue.getUTCDate()))
@@ -137,13 +138,14 @@ export class TargetsService {
         const incomeByDate = incoming.filter(receipt => receipt.dueDate <= item.dueDate)
         const confirmedIncome = incomeByDate.filter(receipt => receipt.confirmed).reduce((sum, receipt) => sum + receipt.amount, 0)
         const expectedIncome = incomeByDate.reduce((sum, receipt) => sum + receipt.amount, 0)
-        const requiredByDate = Math.max(0, cumulativeOutflows - availableBalance - confirmedIncome)
-        const expectedRequiredByDate = Math.max(0, cumulativeOutflows - availableBalance - expectedIncome)
+        const remainingWorkdays = countWorkdays(today, item.dueDate, workdays)
+        const requirement = calculateEarningRequirement(cumulativeOutflows, availableBalance, confirmedIncome, expectedIncome, remainingWorkdays)
+        const requiredByDate = requirement.conservativeRequired
+        const expectedRequiredByDate = requirement.expectedRequired
         const additionalEarnings = Math.max(0, requiredByDate - previousRequired)
         const expectedAdditionalEarnings = Math.max(0, expectedRequiredByDate - previousExpectedRequired)
         previousRequired = Math.max(previousRequired, requiredByDate)
         previousExpectedRequired = Math.max(previousExpectedRequired, expectedRequiredByDate)
-        const remainingWorkdays = countWorkdays(today, item.dueDate, workdays)
         const row = {
           id: item.id, description: item.description, type: item.type, dueDate: item.dueDate.toISOString(), currencyCode,
           remainingAmount: Number(item.amount.toFixed(2)), availableBalance: Number(availableBalance.toFixed(2)),
@@ -161,9 +163,10 @@ export class TargetsService {
       const incomingByFinalDate = incoming.filter(receipt => receipt.dueDate <= finalDueDate)
       const confirmedIncoming = incomingByFinalDate.filter(receipt => receipt.confirmed).reduce((sum, receipt) => sum + receipt.amount, 0)
       const expectedIncoming = incomingByFinalDate.reduce((sum, receipt) => sum + receipt.amount, 0)
-      const consolidatedRequired = Math.max(0, totalOutflows - availableBalance - confirmedIncoming)
-      const expectedConsolidatedRequired = Math.max(0, totalOutflows - availableBalance - expectedIncoming)
       const remainingWorkdays = countWorkdays(today, finalDueDate, workdays)
+      const consolidated = calculateEarningRequirement(totalOutflows, availableBalance, confirmedIncoming, expectedIncoming, remainingWorkdays)
+      const consolidatedRequired = consolidated.conservativeRequired
+      const expectedConsolidatedRequired = consolidated.expectedRequired
       return {
         currencyCode, availableBalance: Number(availableBalance.toFixed(2)), upcomingOutflows: Number(totalOutflows.toFixed(2)),
         confirmedIncoming: Number(confirmedIncoming.toFixed(2)), expectedIncoming: Number(expectedIncoming.toFixed(2)),
