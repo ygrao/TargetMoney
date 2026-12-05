@@ -81,9 +81,18 @@ export class LoansService {
       const transaction = await tx.transaction.create({ data: { workspaceId, accountId: input.accountId || null, loanId, type: 'LOAN_REPAYMENT', status: 'COMPLETED', description: 'Repayment – '+loan.name, originalAmount: amount, currencyCode: loan.currencyCode, transactionDate: paidAt, notes: input.reference?.trim() || null } })
       await tx.transactionPayment.create({ data: { transactionId: transaction.id, accountId: input.accountId || null, amount, currencyCode: loan.currencyCode, paidAt, reference: input.reference?.trim() || null } })
       if (input.accountId) await tx.account.update({ where: { id: input.accountId }, data: { currentBalance: { decrement: amount } } })
-      const fullyRepaid = alreadyPaid.add(amount).gte(loan.originalAmount)
+      const newRepaid = alreadyPaid.add(amount)
+      const fullyRepaid = newRepaid.gte(loan.originalAmount)
+      const pendingSchedules = loan.transactions.filter(item => ['EXPECTED','PARTIAL','OVERDUE'].includes(item.status))
+      const pendingTotal = pendingSchedules.reduce((sum, item) => {
+        const itemPaid = item.payments.reduce((part, payment) => part.add(payment.amount), new Prisma.Decimal(0))
+        return sum.add(Prisma.Decimal.max(new Prisma.Decimal(0), item.originalAmount.sub(itemPaid)))
+      }, new Prisma.Decimal(0))
+      if (fullyRepaid || pendingTotal.gt(loan.originalAmount.sub(newRepaid))) {
+        await tx.transaction.updateMany({ where: { loanId, type: 'LOAN_REPAYMENT', status: { in: ['EXPECTED','PARTIAL','OVERDUE'] } }, data: { status: 'CANCELLED' } })
+      }
       if (fullyRepaid) await tx.loan.update({ where: { id: loanId }, data: { status: 'PAID_OFF' } })
-      return { transaction, repaidAmount: alreadyPaid.add(amount).toString(), outstandingAmount: loan.originalAmount.sub(alreadyPaid.add(amount)).toString(), status: fullyRepaid ? 'PAID_OFF' : 'ACTIVE' }
+      return { transaction, repaidAmount: newRepaid.toString(), outstandingAmount: Prisma.Decimal.max(new Prisma.Decimal(0), loan.originalAmount.sub(newRepaid)).toString(), status: fullyRepaid ? 'PAID_OFF' : 'ACTIVE' }
     })
   }
 }
