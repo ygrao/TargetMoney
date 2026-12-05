@@ -1,6 +1,7 @@
 import { ForbiddenException, Injectable } from '@nestjs/common'
 import { Prisma } from '@prisma/client'
 import { PrismaService } from '../prisma/prisma.service'
+import { applyForecastEvent } from '../finance/finance-calculations'
 
 @Injectable()
 export class ForecastService {
@@ -71,13 +72,12 @@ export class ForecastService {
         const day = new Date(start)
         day.setDate(start.getDate() + offset)
         for (const event of events.filter(e => e.date.getTime() === day.getTime())) {
-          if (event.type === 'EXPENSE' || event.type === 'LOAN_REPAYMENT') {
-            conservative -= event.amount
-            expected -= event.amount
-          } else {
-            expected += event.amount
-            if (event.confirmed) conservative += event.amount
-          }
+          const next = applyForecastEvent(
+            { conservative, expected },
+            { type: event.type as 'INCOME' | 'EXPENSE' | 'LOAN_REPAYMENT', amount: event.amount, confirmed: event.confirmed },
+          )
+          conservative = next.conservative
+          expected = next.expected
         }
         const date = day.toISOString().slice(0, 10)
         if (conservative < 0 && !firstShortfall) firstShortfall = date
