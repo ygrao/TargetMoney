@@ -26,3 +26,5 @@ jobs:
         run: npx prisma validate --schema backend/prisma/schema.prisma
       - name: Build all workspaces
         run: npm run build
+      - name: Run financial calculation tests
+        run: npm run test:finance --workspace backend
