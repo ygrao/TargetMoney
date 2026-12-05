@@ -58,7 +58,21 @@ export class ExpenseSchedulesService {
       index += 1
       date = addOccurrence(start, schedule.frequency, schedule.interval, index)
     }
-    if (rows.length) await this.prisma.transaction.createMany({ data: rows, skipDuplicates: true })
+    if (rows.length) {
+      // Avoid adding another expected occurrence for a date that already exists.
+      // Do not rely on a new unique constraint: older production data may already
+      // contain duplicate schedule/date pairs, and preserving that data is safer.
+      const existing = await this.prisma.transaction.findMany({
+        where: {
+          expenseScheduleId: schedule.id,
+          transactionDate: { gte: start, lte: limit },
+        },
+        select: { transactionDate: true },
+      })
+      const existingDates = new Set(existing.map(item => item.transactionDate.getTime()))
+      const missingRows = rows.filter(row => !existingDates.has(row.transactionDate.getTime()))
+      if (missingRows.length) await this.prisma.transaction.createMany({ data: missingRows })
+    }
     await this.prisma.expenseSchedule.update({ where: { id: schedule.id }, data: { nextDate: date } })
   }
 
