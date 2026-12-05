@@ -6,6 +6,15 @@ import { PrismaService } from '../prisma/prisma.service'
 export class ForecastService {
   constructor(private readonly prisma: PrismaService) {}
 
+  private async rate(workspaceId: string, from: string, to: string, at: Date, mode: string): Promise<number | null> {
+    if (from === to) return 1
+    const effectiveAt = mode === 'CURRENT' ? new Date() : at
+    const direct = await this.prisma.exchangeRate.findFirst({ where: { workspaceId, baseCurrency: from, quoteCurrency: to, effectiveAt: { lte: effectiveAt } }, orderBy: { effectiveAt: 'desc' } })
+    if (direct) return Number(direct.rate)
+    const inverse = await this.prisma.exchangeRate.findFirst({ where: { workspaceId, baseCurrency: to, quoteCurrency: from, effectiveAt: { lte: effectiveAt } }, orderBy: { effectiveAt: 'desc' } })
+    return inverse ? 1 / Number(inverse.rate) : null
+  }
+
   async get(workspaceId: string, userId: string, days = 30) {
     const member = await this.prisma.workspaceMember.findUnique({ where: { workspaceId_userId: { workspaceId, userId } } })
     if (!member) throw new ForbiddenException('You do not have access to this workspace')
@@ -14,8 +23,9 @@ export class ForecastService {
     const start = new Date(now.getFullYear(), now.getMonth(), now.getDate())
     const end = new Date(start)
     end.setDate(end.getDate() + horizonDays)
-    const [accounts, transactions] = await Promise.all([
-      this.prisma.account.findMany({ where: { workspaceId, isArchived: false }, select: { id: true, name: true, currencyCode: true, currentBalance: true } }),
+    const [workspace, accounts, transactions] = await Promise.all([
+      this.prisma.workspace.findUnique({ where: { id: workspaceId }, select: { reportingCurrency: true, conversionMode: true } }),
+      this.prisma.account.findMany({ where: { workspaceId, isArchived: false }, include: { payments: { include: { transaction: { select: { type: true } } }, orderBy: { paidAt: 'asc' } } } }),
       this.prisma.transaction.findMany({
         where: { workspaceId, type: { in: ['INCOME', 'EXPENSE'] }, status: { in: ['EXPECTED', 'PARTIAL', 'OVERDUE'] } },
         include: { payments: { select: { amount: true } } },
@@ -67,6 +77,72 @@ export class ForecastService {
         firstShortfall, firstExpectedShortfall, daily,
       }
     })
-    return { days: horizonDays, from: start.toISOString(), to: end.toISOString(), currencies: results }
+    const reportingCurrency = workspace?.reportingCurrency ?? 'AUD'
+    const conversionMode = workspace?.conversionMode ?? 'HISTORICAL'
+    const reportingMissing = new Set<string>()
+    let reportingConservative = 0
+    let reportingExpected = 0
+    const openingByCurrency = new Map<string, number>()
+    for (const account of accounts) {
+      let convertedOpening = 0
+      if (conversionMode === 'CURRENT') {
+        const rate = await this.rate(workspaceId, account.currencyCode, reportingCurrency, now, 'CURRENT')
+        if (rate === null) reportingMissing.add(account.currencyCode)
+        else convertedOpening += Number(account.currentBalance) * rate
+      } else {
+        const opening = Number(account.openingBalance)
+        if (opening !== 0) {
+          const rate = await this.rate(workspaceId, account.currencyCode, reportingCurrency, account.openingDate, 'HISTORICAL')
+          if (rate === null) reportingMissing.add(account.currencyCode)
+          else convertedOpening += opening * rate
+        }
+        for (const payment of account.payments) {
+          if (payment.transaction.type === 'TRANSFER') continue
+          const rate = await this.rate(workspaceId, account.currencyCode, reportingCurrency, payment.paidAt, 'HISTORICAL')
+          if (rate === null) { reportingMissing.add(account.currencyCode); continue }
+          convertedOpening += (payment.transaction.type === 'INCOME' ? 1 : -1) * Number(payment.amount) * rate
+        }
+      }
+      openingByCurrency.set(account.currencyCode, (openingByCurrency.get(account.currencyCode) ?? 0) + convertedOpening)
+    }
+    reportingConservative = [...openingByCurrency.values()].reduce((sum, value) => sum + value, 0)
+    reportingExpected = reportingConservative
+    const reportingEvents: { date: Date; type: string; amount: number; currencyCode: string; confirmed: boolean; rate: number }[] = []
+    for (const transaction of transactions) {
+      const paid = transaction.payments.reduce((sum, payment) => sum.add(payment.amount), new Prisma.Decimal(0))
+      const remaining = Math.max(0, Number(transaction.originalAmount.sub(paid)))
+      if (remaining <= 0) continue
+      const rawDate = transaction.dueDate || transaction.transactionDate
+      const eventDate = new Date(rawDate.getFullYear(), rawDate.getMonth(), rawDate.getDate())
+      const date = eventDate < start ? start : eventDate
+      if (date > end) continue
+      const rateDate = conversionMode === 'CURRENT' ? now : date
+      const rate = await this.rate(workspaceId, transaction.currencyCode, reportingCurrency, rateDate, conversionMode)
+      if (rate === null) { reportingMissing.add(transaction.currencyCode); continue }
+      reportingEvents.push({ date, type: transaction.type, amount: remaining, currencyCode: transaction.currencyCode, confirmed: transaction.isConfirmed, rate })
+    }
+    const reportingDaily: { date: string; conservative: number; expected: number }[] = []
+    for (let offset = 0; offset <= horizonDays; offset++) {
+      const day = new Date(start)
+      day.setDate(start.getDate() + offset)
+      for (const event of reportingEvents.filter(item => item.date.getTime() === day.getTime())) {
+        if (event.type === 'EXPENSE') {
+          reportingConservative -= event.amount * event.rate
+          reportingExpected -= event.amount * event.rate
+        } else {
+          reportingExpected += event.amount * event.rate
+          if (event.confirmed) reportingConservative += event.amount * event.rate
+        }
+      }
+      reportingDaily.push({ date: day.toISOString().slice(0, 10), conservative: Number(reportingConservative.toFixed(2)), expected: Number(reportingExpected.toFixed(2)) })
+    }
+    const reportingUnavailable = reportingMissing.size > 0
+    return {
+      days: horizonDays, from: start.toISOString(), to: end.toISOString(), currencies: results,
+      reportingCurrency, conversionMode, missingCurrencies: [...reportingMissing].sort(),
+      reportingDaily: reportingUnavailable ? null : reportingDaily,
+      reportingConservativeClosing: reportingUnavailable ? null : reportingDaily[reportingDaily.length - 1]?.conservative ?? reportingConservative,
+      reportingExpectedClosing: reportingUnavailable ? null : reportingDaily[reportingDaily.length - 1]?.expected ?? reportingExpected,
+    }
   }
 }
