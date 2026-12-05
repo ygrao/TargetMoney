@@ -35,3 +35,5 @@
 .report-grid small{font-size:10px;color:#8995a6}
 .report-grid strong{font:700 15px Manrope,sans-serif;color:#29364c;overflow-wrap:anywhere}
 @media(max-width:700px){.report-filters{grid-template-columns:1fr}.report-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.report-filters select{height:39px;border:1px solid #dfe5ed;border-radius:7px;padding:0 10px;background:#fff;color:#26354b;font:inherit;min-width:0}.report-export{display:flex;align-items:end;gap:8px;flex-wrap:wrap}.report-export button{height:39px}.report-filters label:first-child{min-width:190px}@media(max-width:700px){.report-export{display:grid;grid-template-columns:1fr 1fr}.report-export button{width:100%}}
