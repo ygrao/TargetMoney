@@ -38,6 +38,28 @@ export class LoansService {
     return this.prisma.loan.create({ data: { workspaceId, name: input.name.trim(), lender: input.lender?.trim() || null, originalAmount: amount, currencyCode, startDate } })
   }
 
+  async schedule(workspaceId: string, userId: string, loanId: string, input: { amount: string; dueDate: string }) {
+    await this.member(workspaceId, userId)
+    const amount = new Prisma.Decimal(input.amount)
+    const dueDate = new Date(input.dueDate)
+    if (!amount.isFinite() || amount.lte(0)) throw new BadRequestException('Scheduled repayment must be greater than zero')
+    if (Number.isNaN(dueDate.getTime())) throw new BadRequestException('Repayment due date must be valid')
+    if (dueDate <= new Date()) throw new BadRequestException('Scheduled repayment date must be in the future')
+    const loan = await this.prisma.loan.findFirst({ where: { id: loanId, workspaceId }, include: { transactions: { include: { payments: true } } } })
+    if (!loan) throw new NotFoundException('Loan not found')
+    if (loan.status !== 'ACTIVE') throw new BadRequestException('This loan is not active')
+    const paid = loan.transactions.reduce((sum, tx) => sum.add(tx.payments.reduce((part, payment) => part.add(payment.amount), new Prisma.Decimal(0))), new Prisma.Decimal(0))
+    const scheduled = loan.transactions.filter(tx => ['EXPECTED','PARTIAL','OVERDUE'].includes(tx.status)).reduce((sum, tx) => {
+      const alreadyPaid = tx.payments.reduce((part, payment) => part.add(payment.amount), new Prisma.Decimal(0))
+      return sum.add(Prisma.Decimal.max(new Prisma.Decimal(0), tx.originalAmount.sub(alreadyPaid)))
+    }, new Prisma.Decimal(0))
+    if (paid.add(scheduled).add(amount).gt(loan.originalAmount)) throw new BadRequestException('Scheduled repayments exceed the outstanding loan balance')
+    return this.prisma.transaction.create({ data: {
+      workspaceId, loanId, type: 'LOAN_REPAYMENT', status: 'EXPECTED', description: 'Scheduled repayment – ' + loan.name,
+      originalAmount: amount, currencyCode: loan.currencyCode, transactionDate: dueDate, dueDate,
+    } })
+  }
+
   async repay(workspaceId: string, userId: string, loanId: string, input: { amount: string; accountId?: string; paidAt: string; reference?: string }) {
     await this.member(workspaceId, userId)
     const amount = new Prisma.Decimal(input.amount)
