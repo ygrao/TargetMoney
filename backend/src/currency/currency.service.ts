@@ -57,11 +57,12 @@ export class CurrencyService {
     return this.prisma.exchangeRate.findMany({ where: { workspaceId }, orderBy: { effectiveAt: 'desc' }, take: 200 })
   }
 
-  private async rate(workspaceId: string, from: string, to: string, at: Date): Promise<number | null> {
+  private async rate(workspaceId: string, from: string, to: string, at: Date, mode: string): Promise<number | null> {
     if (from === to) return 1
-    const direct = await this.prisma.exchangeRate.findFirst({ where: { workspaceId, baseCurrency: from, quoteCurrency: to, effectiveAt: { lte: at } }, orderBy: { effectiveAt: 'desc' } })
+    const effectiveAt = mode === 'CURRENT' ? new Date() : at
+    const direct = await this.prisma.exchangeRate.findFirst({ where: { workspaceId, baseCurrency: from, quoteCurrency: to, effectiveAt: { lte: effectiveAt } }, orderBy: { effectiveAt: 'desc' } })
     if (direct) return Number(direct.rate)
-    const inverse = await this.prisma.exchangeRate.findFirst({ where: { workspaceId, baseCurrency: to, quoteCurrency: from, effectiveAt: { lte: at } }, orderBy: { effectiveAt: 'desc' } })
+    const inverse = await this.prisma.exchangeRate.findFirst({ where: { workspaceId, baseCurrency: to, quoteCurrency: from, effectiveAt: { lte: effectiveAt } }, orderBy: { effectiveAt: 'desc' } })
     if (inverse) return 1 / Number(inverse.rate)
     return null
   }
@@ -70,11 +71,35 @@ export class CurrencyService {
     await this.member(workspaceId, userId)
     const workspace = await this.prisma.workspace.findUnique({ where: { id: workspaceId } })
     if (!workspace) throw new NotFoundException('Workspace not found')
-    const accounts = await this.prisma.account.findMany({ where: { workspaceId, isArchived: false }, orderBy: { createdAt: 'asc' } })
+    const accounts = await this.prisma.account.findMany({
+      where: { workspaceId, isArchived: false }, orderBy: { createdAt: 'asc' },
+      include: { payments: { include: { transaction: { select: { type: true } } }, orderBy: { paidAt: 'asc' } } },
+    })
     const asOf = new Date()
     const converted = await Promise.all(accounts.map(async account => {
-      const rate = await this.rate(workspaceId, account.currencyCode, workspace.reportingCurrency, asOf)
-      return { accountId: account.id, name: account.name, currencyCode: account.currencyCode, balance: account.currentBalance.toString(), reportingRate: rate, reportingBalance: rate === null ? null : Number(account.currentBalance) * rate }
+      if (workspace.conversionMode === 'CURRENT') {
+        const rate = await this.rate(workspaceId, account.currencyCode, workspace.reportingCurrency, asOf, 'CURRENT')
+        return { accountId: account.id, name: account.name, currencyCode: account.currencyCode, balance: account.currentBalance.toString(), reportingRate: rate, reportingBalance: rate === null ? null : Number(account.currentBalance) * rate }
+      }
+      const openingRate = await this.rate(workspaceId, account.currencyCode, workspace.reportingCurrency, account.openingDate, 'HISTORICAL')
+      if (openingRate === null) return { accountId: account.id, name: account.name, currencyCode: account.currencyCode, balance: account.currentBalance.toString(), reportingRate: null, reportingBalance: null }
+      let reportingBalance = Number(account.openingBalance) * openingRate
+      let weightedRateAmount = Number(account.openingBalance) * openingRate
+      let convertedAmount = Number(account.openingBalance)
+      let missingRate = false
+      for (const payment of account.payments) {
+        const type = payment.transaction.type
+        if (type === 'TRANSFER') continue
+        const rate = await this.rate(workspaceId, account.currencyCode, workspace.reportingCurrency, payment.paidAt, 'HISTORICAL')
+        if (rate === null) { missingRate = true; break }
+        const amount = Number(payment.amount)
+        const sign = type === 'INCOME' ? 1 : -1
+        reportingBalance += sign * amount * rate
+        weightedRateAmount += sign * amount * rate
+        convertedAmount += sign * amount
+      }
+      const effectiveRate = convertedAmount !== 0 ? weightedRateAmount / convertedAmount : openingRate
+      return { accountId: account.id, name: account.name, currencyCode: account.currencyCode, balance: account.currentBalance.toString(), reportingRate: missingRate ? null : effectiveRate, reportingBalance: missingRate ? null : reportingBalance }
     }))
     const missingCurrencies = [...new Set(converted.filter(x => x.reportingBalance === null).map(x => x.currencyCode))]
     const total = missingCurrencies.length ? null : converted.reduce((sum, x) => sum + (x.reportingBalance ?? 0), 0)
