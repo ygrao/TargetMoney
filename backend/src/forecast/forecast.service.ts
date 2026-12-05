@@ -35,7 +35,7 @@ export class ForecastService {
         orderBy: [{ dueDate: 'asc' }, { transactionDate: 'asc' }],
       }),
       this.prisma.transaction.findMany({
-        where: { workspaceId, type: { in: ['INCOME', 'EXPENSE', 'LOAN_REPAYMENT'] }, status: 'COMPLETED', OR: [{ payments: { some: { accountId: null } } }, { payments: { none: {} }, accountId: null }] },
+        where: { workspaceId, type: { in: ['INCOME', 'EXPENSE', 'LOAN_REPAYMENT'] }, OR: [{ payments: { some: { accountId: null } } }, { payments: { none: {} }, accountId: null, status: 'COMPLETED' }] },
         include: { payments: { where: { accountId: null }, select: { amount: true, paidAt: true } } },
       }),
     ])
