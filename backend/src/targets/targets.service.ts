@@ -46,7 +46,6 @@ export class TargetsService {
     await this.assertMember(workspaceId, userId)
     const now = new Date()
     const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
-    const tomorrow = new Date(today); tomorrow.setUTCDate(tomorrow.getUTCDate() + 1)
     const workspace = await this.prisma.workspace.findUnique({ where: { id: workspaceId }, select: { defaultCurrency: true } })
     const taskCurrency = workspace?.defaultCurrency ?? 'AUD'
     const monday = new Date(today)
@@ -119,7 +118,7 @@ export class TargetsService {
         const requiredByDate = Math.max(0, cumulativeOutflows - availableBalance)
         const additionalEarnings = Math.max(0, requiredByDate - previousRequired)
         previousRequired = Math.max(previousRequired, requiredByDate)
-        const remainingWorkdays = countWorkdays(tomorrow, item.dueDate, workdays)
+        const remainingWorkdays = countWorkdays(today, item.dueDate, workdays)
         const row = {
           id: item.id, description: item.description, type: item.type, dueDate: item.dueDate.toISOString(), currencyCode,
           remainingAmount: Number(item.amount.toFixed(2)), availableBalance: Number(availableBalance.toFixed(2)),
@@ -132,7 +131,7 @@ export class TargetsService {
       const totalOutflows = items.reduce((sum, item) => sum + item.amount, 0)
       const consolidatedRequired = Math.max(0, totalOutflows - availableBalance)
       const finalDueDate = items[items.length - 1]?.dueDate ?? today
-      const remainingWorkdays = countWorkdays(tomorrow, finalDueDate, workdays)
+      const remainingWorkdays = countWorkdays(today, finalDueDate, workdays)
       return {
         currencyCode, availableBalance: Number(availableBalance.toFixed(2)), upcomingOutflows: Number(totalOutflows.toFixed(2)),
         consolidatedRequired: Number(consolidatedRequired.toFixed(2)), dueDate: finalDueDate.toISOString(), remainingWorkdays,
