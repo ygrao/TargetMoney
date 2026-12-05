@@ -51,8 +51,8 @@ export class TasksService {
     const savedRate = await this.resolveRate(workspaceId, input)
     const payType = input.payType ?? savedRate?.payType
     const appliedRate = input.appliedPayRate !== undefined ? new Prisma.Decimal(input.appliedPayRate) : savedRate?.rate
-    const expectedHours = input.expectedHours ? new Prisma.Decimal(input.expectedHours) : null
-    const actualHours = input.actualHours ? new Prisma.Decimal(input.actualHours) : null
+    const expectedHours = input.expectedHours !== undefined && input.expectedHours !== '' ? new Prisma.Decimal(input.expectedHours) : null
+    const actualHours = input.actualHours !== undefined && input.actualHours !== '' ? new Prisma.Decimal(input.actualHours) : null
     const calculatedExpected = input.expectedWages ? new Prisma.Decimal(input.expectedWages) : (payType === 'HOURLY' && appliedRate && expectedHours ? appliedRate.mul(expectedHours) : (payType === 'PER_JOB' && appliedRate ? appliedRate : null))
     const calculatedActual = input.actualWages ? new Prisma.Decimal(input.actualWages) : (payType === 'HOURLY' && appliedRate && actualHours ? appliedRate.mul(actualHours) : null)
     return this.prisma.workTask.create({ data: {
