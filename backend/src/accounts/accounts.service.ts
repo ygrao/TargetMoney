@@ -3,6 +3,7 @@ import { PrismaService } from '../prisma/prisma.service'
 
 type AccountInput = {
   name: string
+  bankName?: string
   type?: 'BANK' | 'CASH' | 'CREDIT_CARD' | 'SAVINGS' | 'OTHER'
   currencyCode?: string
   openingBalance?: string
@@ -35,6 +36,7 @@ export class AccountsService {
       data: {
         workspaceId,
         name: input.name.trim(),
+        bankName: input.bankName?.trim() || null,
         type: input.type ?? 'BANK',
         currencyCode: (input.currencyCode ?? 'AUD').toUpperCase(),
         openingBalance: input.openingBalance ?? '0',
@@ -55,6 +57,7 @@ export class AccountsService {
       where: { id: accountId },
       data: {
         name: input.name?.trim(),
+        bankName: input.bankName === undefined ? undefined : (input.bankName.trim() || null),
         type: input.type,
         currencyCode: input.currencyCode?.toUpperCase(),
         openingBalance: input.openingBalance,
