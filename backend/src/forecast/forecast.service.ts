@@ -26,7 +26,7 @@ export class ForecastService {
     const start = new Date(now.getFullYear(), now.getMonth(), now.getDate())
     const end = new Date(start)
     end.setDate(end.getDate() + horizonDays)
-    const [workspace, accounts, transactions] = await Promise.all([
+    const [workspace, accounts, transactions, unallocatedTransactions] = await Promise.all([
       this.prisma.workspace.findUnique({ where: { id: workspaceId }, select: { reportingCurrency: true, conversionMode: true } }),
       this.prisma.account.findMany({ where: { workspaceId, isArchived: false }, include: { payments: { include: { transaction: { select: { type: true } } }, orderBy: { paidAt: 'asc' } } } }),
       this.prisma.transaction.findMany({
@@ -34,11 +34,24 @@ export class ForecastService {
         include: { payments: { select: { amount: true } } },
         orderBy: [{ dueDate: 'asc' }, { transactionDate: 'asc' }],
       }),
+      this.prisma.transaction.findMany({
+        where: { workspaceId, type: { in: ['INCOME', 'EXPENSE', 'LOAN_REPAYMENT'] }, status: 'COMPLETED', OR: [{ payments: { some: { accountId: null } } }, { payments: { none: {} }, accountId: null }] },
+        include: { payments: { where: { accountId: null }, select: { amount: true, paidAt: true } } },
+      }),
     ])
+    const unallocatedByCurrency = new Map<string, number>()
+    for (const transaction of unallocatedTransactions) {
+      const amount = transaction.payments.length
+        ? transaction.payments.reduce((sum, payment) => sum + Number(payment.amount), 0)
+        : Number(transaction.originalAmount)
+      const direction = transaction.type === 'INCOME' ? 1 : -1
+      unallocatedByCurrency.set(transaction.currencyCode, (unallocatedByCurrency.get(transaction.currencyCode) ?? 0) + direction * amount)
+    }
     const currencies = new Set(accounts.map(a => a.currencyCode))
     for (const transaction of transactions) currencies.add(transaction.currencyCode)
+    for (const transaction of unallocatedTransactions) currencies.add(transaction.currencyCode)
     const results = [...currencies].sort().map(currencyCode => {
-      const openingBalance = accounts.filter(a => a.currencyCode === currencyCode).reduce((sum, a) => sum + Number(a.currentBalance), 0)
+      const openingBalance = accounts.filter(a => a.currencyCode === currencyCode).reduce((sum, a) => sum + Number(a.currentBalance), 0) + (unallocatedByCurrency.get(currencyCode) ?? 0)
       const events = transactions.filter(t => t.currencyCode === currencyCode).flatMap(t => {
         const paid = t.payments.reduce((sum, payment) => sum.add(payment.amount), new Prisma.Decimal(0))
         const remaining = Math.max(0, Number(t.originalAmount.sub(paid)))
@@ -108,7 +121,24 @@ export class ForecastService {
       }
       openingByCurrency.set(account.currencyCode, (openingByCurrency.get(account.currencyCode) ?? 0) + convertedOpening)
     }
-    reportingConservative = [...openingByCurrency.values()].reduce((sum, value) => sum + value, 0)
+    for (const transaction of unallocatedTransactions) {
+      if (conversionMode === 'CURRENT') {
+        const rate = await this.rate(workspaceId, transaction.currencyCode, reportingCurrency, now, 'CURRENT')
+        if (rate === null) { reportingMissing.add(transaction.currencyCode); continue }
+        const amount = transaction.payments.length ? transaction.payments.reduce((sum, payment) => sum + Number(payment.amount), 0) : Number(transaction.originalAmount)
+        reportingConservative += (transaction.type === 'INCOME' ? 1 : -1) * amount * rate
+      } else if (transaction.payments.length) {
+        for (const payment of transaction.payments) {
+          const rate = await this.rate(workspaceId, transaction.currencyCode, reportingCurrency, payment.paidAt, 'HISTORICAL')
+          if (rate === null) { reportingMissing.add(transaction.currencyCode); continue }
+          reportingConservative += (transaction.type === 'INCOME' ? 1 : -1) * Number(payment.amount) * rate
+        }
+      } else {
+        const rate = await this.rate(workspaceId, transaction.currencyCode, reportingCurrency, transaction.transactionDate, 'HISTORICAL')
+        if (rate === null) reportingMissing.add(transaction.currencyCode)
+        else reportingConservative += (transaction.type === 'INCOME' ? 1 : -1) * Number(transaction.originalAmount) * rate
+      }
+    }
     reportingExpected = reportingConservative
     const reportingEvents: { date: Date; type: string; amount: number; currencyCode: string; confirmed: boolean; rate: number }[] = []
     for (const transaction of transactions) {
