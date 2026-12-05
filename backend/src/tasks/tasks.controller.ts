@@ -4,7 +4,7 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard'
 import { TasksService } from './tasks.service'
 
 type AuthRequest = Request & { user: { userId: string } }
-type TaskBody = { clientName?: string; title?: string; taskDate?: string; expectedWages?: string; actualWages?: string; kilometres?: string; kilometreRate?: string; reimbursement?: string; status?: 'PLANNED'|'COMPLETED'|'CANCELLED'; notes?: string }
+type TaskBody = { clientName?: string; title?: string; taskDate?: string; expectedWages?: string; actualWages?: string; expectedHours?: string; actualHours?: string; payRateId?: string; appliedPayRate?: string; payType?: 'HOURLY'|'DAILY'|'PER_JOB'|'PER_KILOMETRE'; workQuantity?: string; kilometres?: string; kilometreRate?: string; reimbursement?: string; status?: 'PLANNED'|'COMPLETED'|'CANCELLED'; notes?: string }
 
 @UseGuards(JwtAuthGuard)
 @Controller('workspaces/:workspaceId/tasks')
@@ -33,10 +33,11 @@ export class TasksController {
   private validate(body: TaskBody, creating: boolean) {
     if (creating && (!body.title?.trim() || !body.taskDate)) throw new BadRequestException('Task title and date are required')
     if (body.taskDate && Number.isNaN(Date.parse(body.taskDate))) throw new BadRequestException('Task date must be valid')
-    for (const key of ['expectedWages','actualWages','kilometres','kilometreRate','reimbursement'] as const) {
+    for (const key of ['expectedWages','actualWages','expectedHours','actualHours','appliedPayRate','workQuantity','kilometres','kilometreRate','reimbursement'] as const) {
       const value = body[key]
       if (value !== undefined && value !== '' && (!/^\\d+(?:\\.\\d{1,4})?$/.test(value) || Number(value) < 0)) throw new BadRequestException(key + ' must be zero or a positive amount')
     }
+    if (body.payType && !['HOURLY','DAILY','PER_JOB','PER_KILOMETRE'].includes(body.payType)) throw new BadRequestException('Invalid pay type')
     if (body.status && !['PLANNED','COMPLETED','CANCELLED'].includes(body.status)) throw new BadRequestException('Invalid task status')
   }
 }
