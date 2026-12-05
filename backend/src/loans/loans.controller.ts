@@ -19,6 +19,12 @@ export class LoansController {
     return this.loans.create(id, req.user.userId, body as { name: string; lender?: string; originalAmount: string; currencyCode: string; startDate: string })
   }
 
+  @Post(':loanId/schedule')
+  schedule(@Param('workspaceId') id: string, @Param('loanId') loanId: string, @Req() req: AuthRequest, @Body() body: { amount?: string; dueDate?: string }) {
+    if (!body.amount || !/^\\d+(?:\\.\\d{1,4})?$/.test(body.amount) || !body.dueDate) throw new BadRequestException('Valid scheduled amount and due date are required')
+    return this.loans.schedule(id, req.user.userId, loanId, body as { amount: string; dueDate: string })
+  }
+
   @Post(':loanId/repayments')
   repay(@Param('workspaceId') id: string, @Param('loanId') loanId: string, @Req() req: AuthRequest, @Body() body: { amount?: string; accountId?: string; paidAt?: string; reference?: string }) {
     if (!body.amount || !/^\\d+(?:\\.\\d{1,4})?$/.test(body.amount) || !body.paidAt) throw new BadRequestException('Valid repayment amount and date are required')
