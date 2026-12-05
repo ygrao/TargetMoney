@@ -169,6 +169,7 @@ model Transaction {
   dueDate              DateTime?
   notes                String?
   isReimbursable       Boolean           @default(false)
+  isConfirmed          Boolean           @default(false)
   taskId               String?
   recurrenceId         String?
   expenseScheduleId   String?
