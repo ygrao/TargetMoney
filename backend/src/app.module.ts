@@ -12,6 +12,7 @@ import { TargetsModule } from './targets/targets.module'
 import { ExpenseSchedulesModule } from './expense-schedules/expense-schedules.module'
 import { ForecastModule } from './forecast/forecast.module'
 import { ReportsModule } from './reports/reports.module'
+import { JobPayRatesModule } from './job-pay-rates/job-pay-rates.module'
 
-@Module({ imports: [PrismaModule, HealthModule, AccountsModule, WorkspacesModule, AuthModule, TransactionsModule, CurrencyModule, LoansModule, TasksModule, TargetsModule, ExpenseSchedulesModule, ForecastModule, ReportsModule] })
+@Module({ imports: [PrismaModule, HealthModule, AccountsModule, WorkspacesModule, AuthModule, TransactionsModule, CurrencyModule, LoansModule, TasksModule, TargetsModule, ExpenseSchedulesModule, ForecastModule, ReportsModule, JobPayRatesModule] })
 export class AppModule {}
