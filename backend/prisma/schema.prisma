@@ -120,6 +120,7 @@ model Account {
   id             String      @id @default(cuid())
   workspaceId    String
   name           String
+  bankName       String?
   type           AccountType @default(BANK)
   currencyCode   String      @default("AUD")
   openingBalance Decimal     @default(0) @db.Decimal(19,4)
