@@ -27,7 +27,7 @@ export class ForecastService {
       this.prisma.workspace.findUnique({ where: { id: workspaceId }, select: { reportingCurrency: true, conversionMode: true } }),
       this.prisma.account.findMany({ where: { workspaceId, isArchived: false }, include: { payments: { include: { transaction: { select: { type: true } } }, orderBy: { paidAt: 'asc' } } } }),
       this.prisma.transaction.findMany({
-        where: { workspaceId, type: { in: ['INCOME', 'EXPENSE'] }, status: { in: ['EXPECTED', 'PARTIAL', 'OVERDUE'] } },
+        where: { workspaceId, type: { in: ['INCOME', 'EXPENSE', 'LOAN_REPAYMENT'] }, status: { in: ['EXPECTED', 'PARTIAL', 'OVERDUE'] } },
         include: { payments: { select: { amount: true } } },
         orderBy: [{ dueDate: 'asc' }, { transactionDate: 'asc' }],
       }),
@@ -55,7 +55,7 @@ export class ForecastService {
         const day = new Date(start)
         day.setDate(start.getDate() + offset)
         for (const event of events.filter(e => e.date.getTime() === day.getTime())) {
-          if (event.type === 'EXPENSE') {
+          if (event.type === 'EXPENSE' || event.type === 'LOAN_REPAYMENT') {
             conservative -= event.amount
             expected -= event.amount
           } else {
@@ -126,7 +126,7 @@ export class ForecastService {
       const day = new Date(start)
       day.setDate(start.getDate() + offset)
       for (const event of reportingEvents.filter(item => item.date.getTime() === day.getTime())) {
-        if (event.type === 'EXPENSE') {
+        if (event.type === 'EXPENSE' || event.type === 'LOAN_REPAYMENT') {
           reportingConservative -= event.amount * event.rate
           reportingExpected -= event.amount * event.rate
         } else {
