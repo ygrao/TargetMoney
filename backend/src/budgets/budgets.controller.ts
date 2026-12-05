@@ -24,7 +24,7 @@ export class BudgetsController {
   }
   private validate(body: BudgetBody, creating: boolean) {
     if (creating && (!body.name?.trim() || !body.amount || !body.currencyCode || !body.periodStart || !body.periodEnd)) throw new BadRequestException('Name, amount, currency and budget dates are required')
-    if (body.amount !== undefined && (!/^\\d+(?:\\.\\d{1,4})?$/.test(body.amount) || Number(body.amount) <= 0)) throw new BadRequestException('Budget amount must be positive')
+    if (body.amount !== undefined && (!/^\d+(?:\.\d{1,4})?$/.test(body.amount) || Number(body.amount) <= 0)) throw new BadRequestException('Budget amount must be positive')
     if (body.currencyCode !== undefined && !/^[A-Z]{3}$/.test(body.currencyCode.toUpperCase())) throw new BadRequestException('Currency must be a 3-letter code')
     if (body.periodStart && Number.isNaN(Date.parse(body.periodStart))) throw new BadRequestException('Start date must be valid')
     if (body.periodEnd && Number.isNaN(Date.parse(body.periodEnd))) throw new BadRequestException('End date must be valid')
