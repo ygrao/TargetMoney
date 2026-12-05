@@ -81,11 +81,12 @@ export class CurrencyService {
         const rate = await this.rate(workspaceId, account.currencyCode, workspace.reportingCurrency, asOf, 'CURRENT')
         return { accountId: account.id, name: account.name, currencyCode: account.currencyCode, balance: account.currentBalance.toString(), reportingRate: rate, reportingBalance: rate === null ? null : Number(account.currentBalance) * rate }
       }
-      const openingRate = await this.rate(workspaceId, account.currencyCode, workspace.reportingCurrency, account.openingDate, 'HISTORICAL')
+      const openingAmount = Number(account.openingBalance)
+      const openingRate = openingAmount === 0 ? 1 : await this.rate(workspaceId, account.currencyCode, workspace.reportingCurrency, account.openingDate, 'HISTORICAL')
       if (openingRate === null) return { accountId: account.id, name: account.name, currencyCode: account.currencyCode, balance: account.currentBalance.toString(), reportingRate: null, reportingBalance: null }
-      let reportingBalance = Number(account.openingBalance) * openingRate
-      let weightedRateAmount = Number(account.openingBalance) * openingRate
-      let convertedAmount = Number(account.openingBalance)
+      let reportingBalance = openingAmount * openingRate
+      let weightedRateAmount = openingAmount * openingRate
+      let convertedAmount = openingAmount
       let missingRate = false
       for (const payment of account.payments) {
         const type = payment.transaction.type
