@@ -52,6 +52,14 @@ export class CurrencyService {
     })
   }
 
+  async removeRate(workspaceId: string, userId: string, rateId: string) {
+    await this.member(workspaceId, userId)
+    const rate = await this.prisma.exchangeRate.findFirst({ where: { id: rateId, workspaceId } })
+    if (!rate) throw new NotFoundException('Exchange rate not found')
+    await this.prisma.exchangeRate.delete({ where: { id: rateId } })
+    return { success: true }
+  }
+
   async rates(workspaceId: string, userId: string) {
     await this.member(workspaceId, userId)
     return this.prisma.exchangeRate.findMany({ where: { workspaceId }, orderBy: { effectiveAt: 'desc' }, take: 200 })
