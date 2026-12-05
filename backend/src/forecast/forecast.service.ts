@@ -34,7 +34,7 @@ export class ForecastService {
         const eventDate = new Date(rawDate.getFullYear(), rawDate.getMonth(), rawDate.getDate())
         const date = eventDate < start ? start : eventDate
         if (date > end) return []
-        return [{ date, type: t.type, amount: remaining, description: t.description, status: t.status }]
+        return [{ date, type: t.type, amount: remaining, confirmed: t.isConfirmed, description: t.description, status: t.status }]
       }).sort((a, b) => a.date.getTime() - b.date.getTime())
       const daily: { date: string; conservative: number; expected: number }[] = []
       let conservative = openingBalance
@@ -50,6 +50,7 @@ export class ForecastService {
             expected -= event.amount
           } else {
             expected += event.amount
+            if (event.confirmed) conservative += event.amount
           }
         }
         const date = day.toISOString().slice(0, 10)
