@@ -13,6 +13,7 @@ type TransactionInput = {
   transactionDate: string
   dueDate?: string
   isReimbursable?: boolean
+  isConfirmed?: boolean
   notes?: string
 }
 type PaymentInput = { amount: string; accountId?: string; paidAt?: string; reference?: string }
@@ -58,7 +59,7 @@ export class TransactionsService {
           description: input.description.trim(), categoryName: input.category?.trim() || null,
           originalAmount: new Prisma.Decimal(input.amount), currencyCode,
           transactionDate: new Date(input.transactionDate), dueDate: input.dueDate ? new Date(input.dueDate) : null,
-          isReimbursable: input.isReimbursable ?? false, notes: input.notes?.trim() || null,
+          isReimbursable: input.isReimbursable ?? false, isConfirmed: input.type === 'INCOME' ? input.isConfirmed ?? false : false, notes: input.notes?.trim() || null,
         },
       })
       if (input.accountId && status === 'COMPLETED') {
