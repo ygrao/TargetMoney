@@ -6,6 +6,7 @@ import { AccountsService } from './accounts.service'
 type AuthenticatedRequest = Request & { user: { userId: string } }
 type AccountBody = {
   name?: string
+  bankName?: string
   type?: 'BANK' | 'CASH' | 'CREDIT_CARD' | 'SAVINGS' | 'OTHER'
   currencyCode?: string
   openingBalance?: string
