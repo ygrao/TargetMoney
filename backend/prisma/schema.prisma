@@ -178,7 +178,7 @@ model Transaction {
   @@index([workspaceId, transactionDate])
   @@index([workspaceId, dueDate, status])
   @@index([accountId, transactionDate])
-  @@unique([expenseScheduleId, transactionDate])
+  @@index([expenseScheduleId, transactionDate])
 }
 
 model TransactionPayment {
