@@ -6,6 +6,21 @@ import { PrismaService } from '../prisma/prisma.service'
 export class ReportsService {
   constructor(private readonly prisma: PrismaService) {}
 
+  private async rate(workspaceId: string, from: string, to: string, at: Date, mode: string): Promise<number | null> {
+    if (from === to) return 1
+    const effectiveAt = mode === 'CURRENT' ? new Date() : at
+    const direct = await this.prisma.exchangeRate.findFirst({
+      where: { workspaceId, baseCurrency: from, quoteCurrency: to, effectiveAt: { lte: effectiveAt } },
+      orderBy: { effectiveAt: 'desc' },
+    })
+    if (direct) return Number(direct.rate)
+    const inverse = await this.prisma.exchangeRate.findFirst({
+      where: { workspaceId, baseCurrency: to, quoteCurrency: from, effectiveAt: { lte: effectiveAt } },
+      orderBy: { effectiveAt: 'desc' },
+    })
+    return inverse ? 1 / Number(inverse.rate) : null
+  }
+
   async summary(workspaceId: string, userId: string, fromInput?: string, toInput?: string) {
     const member = await this.prisma.workspaceMember.findUnique({ where: { workspaceId_userId: { workspaceId, userId } } })
     if (!member) throw new ForbiddenException('You do not have access to this workspace')
@@ -16,7 +31,7 @@ export class ReportsService {
     if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || from > to) throw new BadRequestException('Choose a valid report date range')
 
     const [workspace, transactions, tasks] = await Promise.all([
-      this.prisma.workspace.findUnique({ where: { id: workspaceId }, select: { defaultCurrency: true } }),
+      this.prisma.workspace.findUnique({ where: { id: workspaceId }, select: { defaultCurrency: true, reportingCurrency: true, conversionMode: true } }),
       this.prisma.transaction.findMany({
         where: {
           workspaceId,
@@ -25,17 +40,26 @@ export class ReportsService {
             { payments: { some: { paidAt: { gte: from, lte: to } } } },
           ],
         },
-        include: { payments: { where: { paidAt: { gte: from, lte: to } } } },
+        include: { payments: true },
       }),
       this.prisma.workTask.findMany({ where: { workspaceId, taskDate: { gte: from, lte: to } }, orderBy: { taskDate: 'asc' } }),
     ])
 
+    const reportingCurrency = workspace?.reportingCurrency ?? 'AUD'
+    const conversionMode = workspace?.conversionMode ?? 'HISTORICAL'
     type Totals = { incomeReceived: number; expensesPaid: number; reimbursablePaid: number; incomeOutstanding: number; expensesOutstanding: number; netOperating: number }
     const totals = new Map<string, Totals>()
     const categories = new Map<string, { currencyCode: string; category: string; paid: number }>()
+    const reporting: Totals = { incomeReceived: 0, expensesPaid: 0, reimbursablePaid: 0, incomeOutstanding: 0, expensesOutstanding: 0, netOperating: 0 }
+    const missingCurrencies = new Set<string>()
     const get = (currency: string) => {
       if (!totals.has(currency)) totals.set(currency, { incomeReceived: 0, expensesPaid: 0, reimbursablePaid: 0, incomeOutstanding: 0, expensesOutstanding: 0, netOperating: 0 })
       return totals.get(currency)!
+    }
+    const convert = async (amount: number, currency: string, at: Date) => {
+      const rate = await this.rate(workspaceId, currency, reportingCurrency, at, conversionMode)
+      if (rate === null) { if (amount !== 0) missingCurrencies.add(currency); return null }
+      return amount * rate
     }
 
     for (const tx of transactions) {
@@ -43,12 +67,13 @@ export class ReportsService {
       if (tx.status === 'CANCELLED') continue
       const currency = tx.currencyCode
       const inTransactionPeriod = tx.transactionDate >= from && tx.transactionDate <= to
-      const hasPayments = tx.payments.length > 0
-      const paid = hasPayments
-        ? tx.payments.reduce((sum, payment) => sum + Number(payment.amount), 0)
-        : tx.status === 'COMPLETED' && inTransactionPeriod ? Number(tx.originalAmount) : 0
+      const periodPayments = tx.payments.filter(payment => payment.paidAt >= from && payment.paidAt <= to)
+      const paid = periodPayments.length
+        ? periodPayments.reduce((sum, payment) => sum + Number(payment.amount), 0)
+        : tx.payments.length === 0 && tx.status === 'COMPLETED' && inTransactionPeriod ? Number(tx.originalAmount) : 0
+      const paidAsOfEnd = tx.payments.filter(payment => payment.paidAt <= to).reduce((sum, payment) => sum + Number(payment.amount), 0)
       const outstanding = inTransactionPeriod && ['EXPECTED', 'PARTIAL', 'OVERDUE'].includes(tx.status)
-        ? Math.max(0, Number(tx.originalAmount) - (hasPayments ? tx.payments.reduce((sum, payment) => sum + Number(payment.amount), 0) : 0))
+        ? Math.max(0, Number(tx.originalAmount) - paidAsOfEnd)
         : 0
       const row = get(currency)
       if (tx.type === 'INCOME') {
@@ -64,6 +89,36 @@ export class ReportsService {
         entry.paid += paid
         categories.set(key, entry)
       }
+
+      if (periodPayments.length) {
+        for (const payment of periodPayments) {
+          const converted = await convert(Number(payment.amount), currency, payment.paidAt)
+          if (converted !== null) {
+            if (tx.type === 'INCOME') reporting.incomeReceived += converted
+            else {
+              reporting.expensesPaid += converted
+              if (tx.isReimbursable) reporting.reimbursablePaid += converted
+            }
+          }
+        }
+      } else if (paid > 0) {
+        const converted = await convert(paid, currency, tx.transactionDate)
+        if (converted !== null) {
+          if (tx.type === 'INCOME') reporting.incomeReceived += converted
+          else {
+            reporting.expensesPaid += converted
+            if (tx.isReimbursable) reporting.reimbursablePaid += converted
+          }
+        }
+      }
+      if (outstanding > 0) {
+        const rateDate = tx.dueDate ?? tx.transactionDate
+        const converted = await convert(outstanding, currency, rateDate)
+        if (converted !== null) {
+          if (tx.type === 'INCOME') reporting.incomeOutstanding += converted
+          else reporting.expensesOutstanding += converted
+        }
+      }
     }
 
     const taskCurrency = workspace?.defaultCurrency ?? 'AUD'
@@ -78,12 +133,15 @@ export class ReportsService {
       currencyCode: taskCurrency,
     }
 
-    for (const [currency, row] of totals) {
-      row.netOperating = row.incomeReceived - (row.expensesPaid - row.reimbursablePaid)
-    }
+    for (const row of totals.values()) row.netOperating = row.incomeReceived - (row.expensesPaid - row.reimbursablePaid)
+    reporting.netOperating = reporting.incomeReceived - (reporting.expensesPaid - reporting.reimbursablePaid)
     return {
       from: from.toISOString(),
       to: to.toISOString(),
+      reportingCurrency,
+      conversionMode,
+      reportingTotals: missingCurrencies.size ? null : reporting,
+      missingCurrencies: [...missingCurrencies].sort(),
       totals: Array.from(totals, ([currencyCode, row]) => ({ currencyCode, ...row })),
       expenseCategories: Array.from(categories.values()).sort((a, b) => b.paid - a.paid),
       tasks: taskSummary,
