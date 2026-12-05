@@ -34,6 +34,7 @@ export class ReportsService {
           workspaceId,
           OR: [
             { transactionDate: { gte: from, lte: to } },
+            { dueDate: { gte: from, lte: to } },
             { payments: { some: { paidAt: { gte: from, lte: to } } } },
           ],
         },
@@ -63,7 +64,8 @@ export class ReportsService {
       if (tx.type !== 'INCOME' && tx.type !== 'EXPENSE') continue
       if (tx.status === 'CANCELLED') continue
       const currency = tx.currencyCode
-      const inTransactionPeriod = tx.transactionDate >= from && tx.transactionDate <= to
+      const relevantDate = tx.dueDate ?? tx.transactionDate
+      const inTransactionPeriod = (tx.transactionDate >= from && tx.transactionDate <= to) || (relevantDate >= from && relevantDate <= to)
       const periodPayments = tx.payments.filter(payment => payment.paidAt >= from && payment.paidAt <= to)
       const paid = periodPayments.length
         ? periodPayments.reduce((sum, payment) => sum + Number(payment.amount), 0)
