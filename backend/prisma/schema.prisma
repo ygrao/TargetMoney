@@ -283,8 +283,10 @@ model Budget {
   name         String
   amount       Decimal  @db.Decimal(19,4)
   currencyCode String
+  categoryName String?
   periodStart  DateTime
   periodEnd    DateTime
+  isActive     Boolean  @default(true)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
   workspace    Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
