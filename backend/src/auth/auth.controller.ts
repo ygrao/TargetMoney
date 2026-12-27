@@ -24,7 +24,7 @@ export class AuthController {
       secure: process.env.NODE_ENV === 'production',
       sameSite: 'none',
       path: '/api',
-      maxAge: 60 * 60 * 1000,
+      maxAge: 8 * 60 * 60 * 1000,
     })
     const frontend = process.env.FRONTEND_URL ?? 'http://localhost:5173'
     return res.redirect(`${frontend}/auth/callback`)
@@ -68,9 +68,9 @@ export class AuthController {
       secure: process.env.NODE_ENV === 'production',
       sameSite: 'none',
       path: '/api',
-      maxAge: 60 * 60 * 1000,
+      maxAge: 8 * 60 * 60 * 1000,
     })
-    return { authenticated: true, email }
+    return { authenticated: true, user: { id: user.id, email } }
   }
 
   @Get('session')

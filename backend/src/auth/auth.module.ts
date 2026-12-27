@@ -14,7 +14,7 @@ if (!jwtSecret) throw new Error('JWT_SECRET must be configured in production')
     PassportModule.register({ session: false }),
     JwtModule.register({
       secret: jwtSecret,
-      signOptions: { expiresIn: '1h' },
+      signOptions: { expiresIn: '8h' },
     }),
   ],
   controllers: [AuthController],

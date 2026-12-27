@@ -98,10 +98,11 @@ export class ForecastService {
     const reportingMissing = new Set<string>()
     let reportingConservative = 0
     let reportingExpected = 0
-    const openingByCurrency = new Map<string, number>()
     for (const account of accounts) {
       let convertedOpening = 0
-      if (conversionMode === 'CURRENT') {
+      if (account.currencyCode === reportingCurrency) {
+        convertedOpening = Number(account.currentBalance)
+      } else if (conversionMode === 'CURRENT') {
         const rate = await this.rate(workspaceId, account.currencyCode, reportingCurrency, now, 'CURRENT')
         if (rate === null) reportingMissing.add(account.currencyCode)
         else convertedOpening += Number(account.currentBalance) * rate
@@ -119,7 +120,7 @@ export class ForecastService {
           convertedOpening += (payment.transaction.type === 'INCOME' ? 1 : -1) * Number(payment.amount) * rate
         }
       }
-      openingByCurrency.set(account.currencyCode, (openingByCurrency.get(account.currencyCode) ?? 0) + convertedOpening)
+      reportingConservative += convertedOpening
     }
     for (const transaction of unallocatedTransactions) {
       if (conversionMode === 'CURRENT') {

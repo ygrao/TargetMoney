@@ -87,6 +87,9 @@ export class CurrencyService {
     })
     const asOf = new Date()
     const converted = await Promise.all(accounts.map(async account => {
+      if (account.currencyCode === workspace.reportingCurrency) {
+        return { accountId: account.id, name: account.name, currencyCode: account.currencyCode, balance: account.currentBalance.toString(), reportingRate: 1, reportingBalance: Number(account.currentBalance) }
+      }
       if (workspace.conversionMode === 'CURRENT') {
         const rate = await this.rate(workspaceId, account.currencyCode, workspace.reportingCurrency, asOf, 'CURRENT')
         return { accountId: account.id, name: account.name, currencyCode: account.currencyCode, balance: account.currentBalance.toString(), reportingRate: rate, reportingBalance: rate === null ? null : Number(account.currentBalance) * rate }

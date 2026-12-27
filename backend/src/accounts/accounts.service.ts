@@ -1,4 +1,6 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common'
+import { Prisma } from '@prisma/client'
+import { buildAccountLedger } from './account-ledger'
 import { PrismaService } from '../prisma/prisma.service'
 
 type AccountInput = {
@@ -22,10 +24,10 @@ export class AccountsService {
     if (!membership) throw new ForbiddenException('You do not have access to this workspace')
   }
 
-  async list(workspaceId: string, userId: string) {
+  async list(workspaceId: string, userId: string, includeArchived = false) {
     await this.assertMember(workspaceId, userId)
     return this.prisma.account.findMany({
-      where: { workspaceId, isArchived: false },
+      where: { workspaceId, ...(includeArchived ? {} : { isArchived: false }) },
       orderBy: { createdAt: 'asc' },
     })
   }
@@ -61,6 +63,7 @@ export class AccountsService {
         type: input.type,
         currencyCode: input.currencyCode?.toUpperCase(),
         openingBalance: input.openingBalance,
+        currentBalance: input.openingBalance === undefined ? undefined : { increment: new Prisma.Decimal(input.openingBalance).sub(account.openingBalance) },
         openingDate: input.openingDate ? new Date(input.openingDate) : undefined,
         notes: input.notes === undefined ? undefined : (input.notes.trim() || null),
       },
@@ -77,5 +80,23 @@ export class AccountsService {
       where: { id: accountId },
       data: { isArchived: true },
     })
+  }
+
+  async restore(workspaceId: string, accountId: string, userId: string) {
+    await this.assertMember(workspaceId, userId)
+    const account = await this.prisma.account.findFirst({ where: { id: accountId, workspaceId } })
+    if (!account) throw new NotFoundException('Account not found')
+    return this.prisma.account.update({ where: { id: accountId }, data: { isArchived: false } })
+  }
+
+  async history(workspaceId: string, accountId: string, userId: string) {
+    await this.assertMember(workspaceId, userId)
+    const account = await this.prisma.account.findFirst({ where: { id: accountId, workspaceId } })
+    if (!account) throw new NotFoundException('Account not found')
+    const rows = await this.prisma.transaction.findMany({
+      where: { workspaceId, OR: [{ accountId }, { destinationAccountId: accountId }, { payments: { some: { accountId } } }] },
+      include: { payments: true },
+    })
+    return buildAccountLedger(account, rows)
   }
 }

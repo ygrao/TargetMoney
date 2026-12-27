@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Param, Patch, Post, Req, UseGuards } from '@nestjs/common'
+import { BadRequestException, Body, Controller, Get, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common'
 import { Request } from 'express'
 import { JwtAuthGuard } from '../auth/jwt-auth.guard'
 import { AccountsService } from './accounts.service'
@@ -20,8 +20,8 @@ export class AccountsController {
   constructor(private readonly accounts: AccountsService) {}
 
   @Get()
-  list(@Param('workspaceId') workspaceId: string, @Req() req: AuthenticatedRequest) {
-    return this.accounts.list(workspaceId, req.user.userId)
+  list(@Param('workspaceId') workspaceId: string, @Req() req: AuthenticatedRequest, @Query('includeArchived') includeArchived?: string) {
+    return this.accounts.list(workspaceId, req.user.userId, includeArchived === 'true')
   }
 
   @Post()
@@ -39,6 +39,16 @@ export class AccountsController {
   @Patch(':accountId/archive')
   archive(@Param('workspaceId') workspaceId: string, @Param('accountId') accountId: string, @Req() req: AuthenticatedRequest) {
     return this.accounts.archive(workspaceId, accountId, req.user.userId)
+  }
+
+  @Patch(':accountId/restore')
+  restore(@Param('workspaceId') workspaceId: string, @Param('accountId') accountId: string, @Req() req: AuthenticatedRequest) {
+    return this.accounts.restore(workspaceId, accountId, req.user.userId)
+  }
+
+  @Get(':accountId/transactions')
+  history(@Param('workspaceId') workspaceId: string, @Param('accountId') accountId: string, @Req() req: AuthenticatedRequest) {
+    return this.accounts.history(workspaceId, accountId, req.user.userId)
   }
 
   private validate(body: AccountBody, creating: boolean) {

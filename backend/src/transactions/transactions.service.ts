@@ -52,6 +52,7 @@ export class TransactionsService {
       if (account.currencyCode !== currencyCode) throw new BadRequestException('Transaction currency must match the selected account currency')
     }
     const status = input.status ?? 'COMPLETED'
+    if (!['EXPECTED', 'COMPLETED', 'OVERDUE', 'CANCELLED'].includes(status)) throw new BadRequestException('Create an expected transaction, then record instalments to mark it partial')
     return this.prisma.$transaction(async (tx) => {
       const transaction = await tx.transaction.create({
         data: {
@@ -67,7 +68,7 @@ export class TransactionsService {
         const delta = new Prisma.Decimal(input.amount).mul(input.type === 'INCOME' ? 1 : -1)
         await tx.account.update({ where: { id: input.accountId }, data: { currentBalance: { increment: delta } } })
       }
-      return { ...transaction, category: transaction.categoryName, paidAmount: status === 'COMPLETED' && input.accountId ? input.amount : '0', remainingAmount: status === 'COMPLETED' && input.accountId ? '0' : input.amount }
+      return { ...transaction, category: transaction.categoryName, paidAmount: status === 'COMPLETED' ? input.amount : '0', remainingAmount: status === 'COMPLETED' ? '0' : input.amount }
     })
   }
 
