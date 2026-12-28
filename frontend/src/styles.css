@@ -181,7 +181,8 @@ input::placeholder,textarea::placeholder{color:#64748b;opacity:1}
 
 /* Keep monetary dashboard totals intact even with longer currency prefixes. */
 .dashboard-summary .summary-card{container-type:inline-size;min-width:0}
-.dashboard-summary .summary-card .summary-money{display:block;white-space:nowrap;overflow-wrap:normal;word-break:normal;font-variant-numeric:tabular-nums;max-width:100%;overflow-x:auto;font-size:clamp(.875rem,calc(100cqi / var(--money-width)),1.56rem);line-height:1.25}
+.dashboard-summary .summary-card .summary-money{display:block;white-space:nowrap;overflow-wrap:normal;word-break:normal;font-variant-numeric:tabular-nums;max-width:100%;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;-ms-overflow-style:none;font-size:clamp(.875rem,calc(100cqi / var(--money-width)),1.56rem);line-height:1.25}
+.dashboard-summary .summary-card .summary-money::-webkit-scrollbar{display:none}
 @media(max-width:640px){.dashboard-summary .summary-card .summary-money{font-size:clamp(.875rem,calc(100cqi / var(--money-width)),1.35rem)}}
 @media(max-width:360px){.summary-grid.dashboard-summary{grid-template-columns:minmax(0,1fr)}}
 .schedule-list .rate-row{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
