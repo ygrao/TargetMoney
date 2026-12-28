@@ -67,3 +67,16 @@ test('reconciliation moves old posted payments without another debit',async()=>{
  assert.equal(result.allocated,'500');assert.equal(moved[0].accountId,'bank');assert.equal(moved[0].paidAt.getTime(),day(28).getTime());assert.equal(moved[0].amount.toString(),'500')
  assert.deepEqual(deleted,['p']);assert.equal(updates[0][1].status,'COMPLETED');assert.equal(updates[1][1].status,'CANCELLED')
 })
+
+test('recurring schedule separates overdue instalments from upcoming dates and shows unpaid amounts',async()=>{
+ const {ExpenseSchedulesService}=require('../dist/expense-schedules/expense-schedules.service.js')
+ const relative=days=>{const d=new Date();d.setDate(d.getDate()+days);d.setHours(12,0,0,0);return d}
+ const payment=(id,days,paid=0)=>({id,transactionDate:relative(days),dueDate:relative(days),originalAmount:D(350),payments:paid?[{amount:D(paid)}]:[]})
+ const schedule={id:'utilities',isActive:false,transactions:[payment('past',-7,100),payment('settled',-2,350),payment('today',0),payment('next',7)]}
+ const mock={workspaceMember:member,expenseSchedule:{findMany:async()=>[schedule]}}
+ const [result]=await new ExpenseSchedulesService(mock).list('ws','user')
+ assert.equal(result.overdueCount,1)
+ assert.deepEqual(result.overdueTransactions.map(t=>[t.id,t.remainingAmount]),[['past','250']])
+ assert.deepEqual(result.transactions.map(t=>[t.id,t.remainingAmount]),[['today','350'],['next','350']])
+ assert.equal(result.overdueTransactions[0].dueDate.getTime(),schedule.transactions[0].dueDate.getTime())
+})

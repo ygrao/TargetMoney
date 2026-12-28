@@ -81,8 +81,16 @@ export class ExpenseSchedulesService {
     const schedules = await this.prisma.expenseSchedule.findMany({ where: { workspaceId }, orderBy: [{ isActive: 'desc' }, { startsAt: 'asc' }] })
     for (const schedule of schedules) await this.generateAhead(schedule)
     const today=new Date();today.setHours(0,0,0,0)
-    const rows=await this.prisma.expenseSchedule.findMany({where:{workspaceId},include:{transactions:{where:{status:{in:['EXPECTED','PARTIAL','OVERDUE']}},orderBy:{transactionDate:'asc'},select:{id:true,transactionDate:true,originalAmount:true}}},orderBy:[{isActive:'desc'},{startsAt:'asc'}]})
-    return rows.map(row=>({...row,overdueCount:row.transactions.filter(t=>t.transactionDate<today).length,transactions:row.transactions.filter(t=>t.transactionDate>=today).slice(0,3)}))
+    const rows=await this.prisma.expenseSchedule.findMany({where:{workspaceId},include:{transactions:{where:{status:{in:['EXPECTED','PARTIAL','OVERDUE']}},orderBy:{transactionDate:'asc'},select:{id:true,transactionDate:true,dueDate:true,originalAmount:true,payments:{select:{amount:true}}}}},orderBy:[{isActive:'desc'},{startsAt:'asc'}]})
+    return rows.map(row=>{
+      const open=row.transactions.map(({payments,...payment})=>({
+        ...payment,
+        remainingAmount:Prisma.Decimal.max(0,payment.originalAmount.sub(payments.reduce((total,p)=>total.add(p.amount),new Prisma.Decimal(0)))).toString(),
+      })).filter(payment=>new Prisma.Decimal(payment.remainingAmount).gt(0))
+        .sort((a,b)=>(a.dueDate??a.transactionDate).getTime()-(b.dueDate??b.transactionDate).getTime())
+      const overdueTransactions=open.filter(t=>(t.dueDate??t.transactionDate)<today)
+      return {...row,overdueCount:overdueTransactions.length,overdueTransactions,transactions:open.filter(t=>(t.dueDate??t.transactionDate)>=today).slice(0,3)}
+    })
   }
 
   async create(workspaceId: string, userId: string, input: ScheduleInput) {

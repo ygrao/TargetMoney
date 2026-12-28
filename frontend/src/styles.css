@@ -178,3 +178,19 @@ input::placeholder,textarea::placeholder{color:#64748b;opacity:1}
 .check-label{display:flex!important;align-items:center;gap:8px}
 .check-label input{width:auto!important}
 @media(max-width:640px){.account-value{align-items:flex-start;text-align:left}.job-tabs button{font-size:.82rem;padding:9px}.loan-row{display:block}.summary-grid:not(.job-stats){grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.summary-grid .summary-card{min-height:0;padding:13px}.summary-grid .summary-card strong{font-size:1.35rem}.daily-earnings-value{font-size:2rem!important}}
+
+/* Keep monetary dashboard totals intact even with longer currency prefixes. */
+.dashboard-summary .summary-card{container-type:inline-size;min-width:0}
+.dashboard-summary .summary-card .summary-money{display:block;white-space:nowrap;overflow-wrap:normal;word-break:normal;font-variant-numeric:tabular-nums;max-width:100%;overflow-x:auto;font-size:clamp(.875rem,calc(100cqi / var(--money-width)),1.56rem);line-height:1.25}
+@media(max-width:640px){.dashboard-summary .summary-card .summary-money{font-size:clamp(.875rem,calc(100cqi / var(--money-width)),1.35rem)}}
+@media(max-width:360px){.summary-grid.dashboard-summary{grid-template-columns:minmax(0,1fr)}}
+.schedule-list .rate-row{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+.schedule-list .rate-row>strong,.schedule-list .rate-row>span,.schedule-list .schedule-state,.schedule-list .schedule-payment{grid-column:1/-1}
+.schedule-payment{display:grid;gap:5px;min-width:0;padding:11px 13px;border:1px solid #dce3ed;border-radius:9px;background:#f8fafc}
+.schedule-payment small{font-weight:650}
+.schedule-payment span{font-size:.88rem}
+.schedule-overdue{background:#fff5f5;border-color:#fecaca;color:#991b1b}
+.schedule-overdue small{color:#991b1b}
+.schedule-overdue-row{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 10px;padding:4px 0}
+.schedule-overdue details summary{cursor:pointer;font-size:.85rem}
+.schedule-overdue details .schedule-overdue-row{border-top:1px solid #fecaca}
