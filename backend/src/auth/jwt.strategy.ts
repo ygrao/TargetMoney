@@ -14,10 +14,11 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         if (request?.cookies?.tm_session) return request.cookies.tm_session
         const cookieHeader = request?.headers?.cookie
         const sessionCookie = cookieHeader?.split(';').map((part: string) => part.trim()).find((part: string) => part.startsWith('tm_session='))
-        if (sessionCookie) return decodeURIComponent(sessionCookie.slice('tm_session='.length))
+        if (sessionCookie) { try { return decodeURIComponent(sessionCookie.slice('tm_session='.length)) } catch { return null } }
         return ExtractJwt.fromAuthHeaderAsBearerToken()(request)
       },
       ignoreExpiration: false,
+      algorithms: ['HS256'],
       secretOrKey: jwtSecret,
     })
   }

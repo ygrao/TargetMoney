@@ -78,8 +78,17 @@ model User {
   avatarUrl    String?
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
+  googleIdentity GoogleIdentity?
   memberships  WorkspaceMember[]
   createdTransactions Transaction[] @relation("TransactionCreator")
+}
+
+// Google accounts are bound by the stable provider subject, never by email alone.
+model GoogleIdentity {
+  subject   String   @id
+  userId    String   @unique
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model Workspace {

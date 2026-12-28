@@ -1,5 +1,6 @@
-import { Body, Controller, Get, Post, Req, Res, UseGuards, UnauthorizedException } from '@nestjs/common'
-import { GoogleAuthGuard } from './google-auth.guard'
+import { Body, Controller, Get, Post, Req, Res, UseGuards, UseFilters, UnauthorizedException } from '@nestjs/common'
+import { GoogleAuthGuard, googleConfigured } from './google-auth.guard'
+import { GoogleAuthFilter } from './google-auth.filter'
 import { AuthGuard } from '@nestjs/passport'
 import { JwtService } from '@nestjs/jwt'
 import { Request, Response } from 'express'
@@ -11,18 +12,23 @@ type AuthRequest = Request & { user: { id: string; userId?: string; email: strin
 export class AuthController {
   constructor(private readonly jwt: JwtService, private readonly prisma: PrismaService) {}
 
+  @Get('options')
+  options() { return { googleAvailable: googleConfigured(), demoAvailable: Boolean(process.env.TEST_LOGIN_PASSWORD) } }
+
   @Get('google')
+  @UseFilters(GoogleAuthFilter)
   @UseGuards(GoogleAuthGuard)
   googleLogin() {}
 
   @Get('google/callback')
+  @UseFilters(GoogleAuthFilter)
   @UseGuards(GoogleAuthGuard)
   googleCallback(@Req() req: AuthRequest, @Res() res: Response) {
     const token = this.jwt.sign({ sub: req.user.id, email: req.user.email })
     res.cookie('tm_session', token, {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
-      sameSite: 'none',
+      sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
       path: '/api',
       maxAge: 8 * 60 * 60 * 1000,
     })
@@ -66,7 +72,7 @@ export class AuthController {
     res.cookie('tm_session', token, {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
-      sameSite: 'none',
+      sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
       path: '/api',
       maxAge: 8 * 60 * 60 * 1000,
     })
@@ -84,7 +90,7 @@ export class AuthController {
     res.clearCookie('tm_session', {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
-      sameSite: 'none',
+      sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
       path: '/api',
     })
     return { success: true }

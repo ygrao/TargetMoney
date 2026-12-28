@@ -5,31 +5,24 @@ type CreateWorkspaceInput = {
   name: string
   type?: 'PERSONAL' | 'BUSINESS'
   baseCurrency?: string
-  userEmail: string
-  userName?: string
+  userId: string
 }
 
 @Injectable()
 export class WorkspacesService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async listForUser(email: string) {
-    const user = await this.prisma.user.findUnique({ where: { email: email.toLowerCase() } })
-    if (!user) return []
+  async listForUser(userId: string) {
     return this.prisma.workspace.findMany({
-      where: { members: { some: { userId: user.id } } },
-      include: { members: { where: { userId: user.id }, select: { role: true } } },
+      where: { members: { some: { userId } } },
+      include: { members: { where: { userId }, select: { role: true } } },
       orderBy: { createdAt: 'asc' },
     })
   }
 
   async create(input: CreateWorkspaceInput) {
-    const email = input.userEmail.toLowerCase().trim()
-    const user = await this.prisma.user.upsert({
-      where: { email },
-      update: { name: input.userName?.trim() || undefined },
-      create: { email, name: input.userName?.trim() || null },
-    })
+    const user = await this.prisma.user.findUnique({ where: { id: input.userId } })
+    if (!user) throw new ForbiddenException('Sign in again to create a workspace')
     return this.prisma.workspace.create({
       data: {
         name: input.name.trim(),

@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common'
+import { Injectable, UnauthorizedException } from '@nestjs/common'
+import { Prisma } from '@prisma/client'
 import { PassportStrategy } from '@nestjs/passport'
 import { Strategy, Profile } from 'passport-google-oauth20'
 import { PrismaService } from '../prisma/prisma.service'
@@ -10,17 +11,41 @@ export class GoogleStrategy extends PassportStrategy(Strategy, 'google') {
       clientID: process.env.GOOGLE_CLIENT_ID ?? '',
       clientSecret: process.env.GOOGLE_CLIENT_SECRET ?? '',
       callbackURL: process.env.GOOGLE_CALLBACK_URL ?? 'http://localhost:3000/api/auth/google/callback',
-      scope: ['email', 'profile'],
+      scope: ['openid', 'email', 'profile'],
     })
   }
 
   async validate(_accessToken: string, _refreshToken: string, profile: Profile) {
-    const email = profile.emails?.[0]?.value?.toLowerCase()
-    if (!email) throw new Error('Google account did not provide an email address')
-    return this.prisma.user.upsert({
-      where: { email },
-      update: { name: profile.displayName || undefined, avatarUrl: profile.photos?.[0]?.value },
-      create: { email, name: profile.displayName || null, avatarUrl: profile.photos?.[0]?.value },
-    })
+    const subject = profile.id
+    const verifiedEmail = profile.emails?.find(item => item.verified === true)?.value?.trim().toLowerCase()
+    if (typeof subject !== 'string' || !subject || subject.length > 255 || !verifiedEmail) {
+      throw new UnauthorizedException('Google did not provide a verified identity')
+    }
+    const linked = await this.prisma.googleIdentity.findUnique({ where: { subject }, include: { user: true } })
+    if (linked) return linked.user
+    // Do not silently merge with an existing account (including the QA demo).
+    // A matching email by itself is not proof of ownership of that account.
+    if (await this.prisma.user.findUnique({ where: { email: verifiedEmail } })) {
+      throw new UnauthorizedException('Sign-in could not be completed. Contact support.')
+    }
+    try {
+      return await this.prisma.user.create({
+        data: {
+          email: verifiedEmail,
+          name: profile.displayName || null,
+          avatarUrl: profile.photos?.[0]?.value,
+          googleIdentity: { create: { subject } },
+        },
+      })
+    } catch (error) {
+      // A simultaneous first login may have created the same identity.
+      // Never resolve a conflict through another user's email.
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        const existing = await this.prisma.googleIdentity.findUnique({ where: { subject }, include: { user: true } })
+        if (existing) return existing.user
+        throw new UnauthorizedException('Sign-in could not be completed. Contact support.')
+      }
+      throw error
+    }
   }
 }

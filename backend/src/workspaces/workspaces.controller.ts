@@ -12,7 +12,7 @@ export class WorkspacesController {
 
   @Get()
   list(@Req() req: AuthenticatedRequest) {
-    return this.workspaces.listForUser(req.user.email)
+    return this.workspaces.listForUser(req.user.userId)
   }
 
   @Get(':workspaceId')
@@ -37,7 +37,7 @@ export class WorkspacesController {
     return this.workspaces.create({
       ...body,
       name: body.name,
-      userEmail: req.user.email,
+      userId: req.user.userId,
     })
   }
 }
