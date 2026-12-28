@@ -37,3 +37,13 @@ Use a Google Auth Platform OAuth client of type **Web application**. Configure t
 - `GOOGLE_CALLBACK_URL` = `https://targetmoney-api.onrender.com/api/auth/google/callback`
 
 Keep the client secret out of GitHub, screenshots and chat. The frontend checks `GET /api/auth/options` to show whether Google or demo sign-in is enabled. Test a first login, private workspace creation, sign-out, repeat Google login and isolation from another test identity before enabling public registration.
+
+### Email and password authentication
+The optional email verification, password setup and password recovery flows require a transactional email sender. Configure these **only on the API service**, never the static frontend or the repository:
+- `RESEND_API_KEY`: Resend sending-only API key (restrict to the verified sending domain where possible).
+- `AUTH_EMAIL_FROM`: an approved sender, for example `TargetMoney <no-reply@your-verified-domain.example>`.
+Use an HTTPS email API; no SMTP port is required. Until both variables are present, email-link requests are disabled and Google sign-in remains usable. Existing password users can still sign in if mail is temporarily disabled.
+
+Email registration verifies the address before the account and password are created. Google-only users add a password through Account security, using a link in their signed-in browser. Email-only accounts are not silently linked to Google accounts with the same address. Links are one-use, hashed in the DB, and expire in 30 minutes. Password changes invalidate earlier sessions. The demo account cannot add a personal password.
+
+After deploying, test: Google login regression, email registration and duplicate-address behaviour, delivery, expired/stale links, password sign-in, incorrect password, reset and old-session rejection, Google account setup using the same browser, and isolation of demo and new accounts. Do not publish or enable unrestricted real-data use until delivery, database retention/backups, and full security testing have been verified.

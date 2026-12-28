@@ -5,15 +5,17 @@ import { AuthGuard } from '@nestjs/passport'
 import { JwtService } from '@nestjs/jwt'
 import { Request, Response } from 'express'
 import { PrismaService } from '../prisma/prisma.service'
+import { PasswordService } from './password.service'
+import { authMailConfigured } from './auth-mail.service'
 
-type AuthRequest = Request & { user: { id: string; userId?: string; email: string; name?: string | null; avatarUrl?: string | null } }
+type AuthRequest = Request & { user: { id: string; userId?: string; email: string; name?: string | null; avatarUrl?: string | null; sessionVersion?: number } }
 
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly jwt: JwtService, private readonly prisma: PrismaService) {}
+  constructor(private readonly jwt: JwtService, private readonly prisma: PrismaService, private readonly passwords: PasswordService) {}
 
   @Get('options')
-  options() { return { googleAvailable: googleConfigured(), demoAvailable: Boolean(process.env.TEST_LOGIN_PASSWORD) } }
+  options() { return { googleAvailable: googleConfigured(), demoAvailable: Boolean(process.env.TEST_LOGIN_PASSWORD), emailAvailable: authMailConfigured() } }
 
   @Get('google')
   @UseFilters(GoogleAuthFilter)
@@ -24,7 +26,7 @@ export class AuthController {
   @UseFilters(GoogleAuthFilter)
   @UseGuards(GoogleAuthGuard)
   googleCallback(@Req() req: AuthRequest, @Res() res: Response) {
-    const token = this.jwt.sign({ sub: req.user.id, email: req.user.email })
+    const token = this.jwt.sign({ sub: req.user.id, email: req.user.email, version: req.user.sessionVersion ?? 0 })
     res.cookie('tm_session', token, {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
@@ -68,7 +70,7 @@ export class AuthController {
       })
     }
 
-    const token = this.jwt.sign({ sub: user.id, email: user.email })
+    const token = this.jwt.sign({ sub: user.id, email: user.email, version: user.sessionVersion })
     res.cookie('tm_session', token, {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
@@ -77,6 +79,56 @@ export class AuthController {
       maxAge: 8 * 60 * 60 * 1000,
     })
     return { authenticated: true, user: { id: user.id, email } }
+  }
+
+  @Post('password/login')
+  async passwordLogin(@Body() body: { email?: unknown; password?: unknown }, @Res({ passthrough: true }) res: Response) {
+    const user = await this.passwords.login(body)
+    const token = this.jwt.sign({ sub: user.id, email: user.email, version: user.sessionVersion })
+    res.cookie('tm_session', token, {
+      httpOnly: true, secure: process.env.NODE_ENV === 'production',
+      sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
+      path: '/api', maxAge: 8 * 60 * 60 * 1000,
+    })
+    return { authenticated: true, user: { id: user.id, email: user.email } }
+  }
+
+  @Post('password/register')
+  register(@Body() body: { email?: unknown }) {
+    return this.passwords.emailLink('REGISTER', body?.email)
+  }
+
+  @Post('password/reset')
+  reset(@Body() body: { email?: unknown }) {
+    return this.passwords.emailLink('RESET', body?.email)
+  }
+
+  @Post('password/register/complete')
+  completeRegistration(@Body() body: { token?: unknown; password?: unknown; confirmation?: unknown }) {
+    return this.passwords.finish('REGISTER', body)
+  }
+
+  @Post('password/reset/complete')
+  completeReset(@Body() body: { token?: unknown; password?: unknown; confirmation?: unknown }) {
+    return this.passwords.finish('RESET', body)
+  }
+
+  @Get('password/status')
+  @UseGuards(AuthGuard('jwt'))
+  passwordStatus(@Req() req: AuthRequest) {
+    return this.passwords.status(req.user.userId!)
+  }
+
+  @Post('password/setup')
+  @UseGuards(AuthGuard('jwt'))
+  setupPassword(@Req() req: AuthRequest) {
+    return this.passwords.emailLink('SETUP', req.user.email, req.user.userId!)
+  }
+
+  @Post('password/setup/complete')
+  @UseGuards(AuthGuard('jwt'))
+  completeSetup(@Req() req: AuthRequest, @Body() body: { token?: unknown; password?: unknown; confirmation?: unknown }) {
+    return this.passwords.finish('SETUP', body, req.user.userId!)
   }
 
   @Get('session')

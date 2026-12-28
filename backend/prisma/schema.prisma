@@ -79,6 +79,8 @@ model User {
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
   googleIdentity GoogleIdentity?
+  passwordCredential PasswordCredential?
+  sessionVersion Int @default(0)
   memberships  WorkspaceMember[]
   createdTransactions Transaction[] @relation("TransactionCreator")
 }
@@ -89,6 +91,41 @@ model GoogleIdentity {
   userId    String   @unique
   createdAt DateTime @default(now())
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+enum PasswordPurpose {
+  REGISTER
+  RESET
+  SETUP
+}
+
+model PasswordCredential {
+  userId     String   @id
+  hash       String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// Store only digests of one-use email links, never the raw token.
+model PasswordLink {
+  digest         String @id
+  email          String
+  purpose        PasswordPurpose
+  userId         String?
+  sessionVersion Int?
+  expiresAt      DateTime
+  usedAt         DateTime?
+  createdAt      DateTime @default(now())
+  @@index([email, purpose])
+  @@index([expiresAt])
+}
+
+model AuthThrottle {
+  key       String @id
+  count     Int @default(1)
+  expiresAt DateTime
+  @@index([expiresAt])
 }
 
 model Workspace {

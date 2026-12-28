@@ -195,3 +195,18 @@ input::placeholder,textarea::placeholder{color:#64748b;opacity:1}
 .schedule-overdue-row{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 10px;padding:4px 0}
 .schedule-overdue details summary{cursor:pointer;font-size:.85rem}
 .schedule-overdue details .schedule-overdue-row{border-top:1px solid #fecaca}
+
+/* Account authentication and security */
+.password-auth{display:grid;gap:12px;border-top:1px solid #e7edf5;margin-top:22px;padding-top:20px}
+.password-auth h2{font-size:17px;margin:0;color:#192a43}
+.password-auth form{display:grid;gap:12px}
+.password-auth label{display:grid;gap:6px;font-size:13px;font-weight:600;color:#475569}
+.password-auth input{width:100%;min-width:0;border:1px solid #bdc9d6;border-radius:8px;min-height:44px;padding:10px;font-size:16px;background:#fff;color:#192a43}
+.password-auth p,.password-auth .modal-help{margin:0}
+.password-auth .primary,.password-auth .secondary{min-height:44px;width:100%}
+.password-actions{display:flex;flex-wrap:wrap;gap:8px}
+.password-actions button{flex:1 1 130px}
+.password-auth .error-banner,.password-auth .success-banner,.account-security .error-banner,.account-security .success-banner{margin:0}
+.account-security{display:grid;gap:12px}
+.account-security p{margin:0;overflow-wrap:anywhere}
+.account-security button{justify-self:start}

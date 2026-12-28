@@ -1,14 +1,15 @@
-import { Injectable } from '@nestjs/common'
+import { Injectable, UnauthorizedException } from '@nestjs/common'
 import { Request } from 'express'
 import { PassportStrategy } from '@nestjs/passport'
 import { ExtractJwt, Strategy } from 'passport-jwt'
+import { PrismaService } from '../prisma/prisma.service'
 
 const jwtSecret = process.env.JWT_SECRET || (process.env.NODE_ENV === 'production' ? '' : 'development-only-change-this-secret')
 if (!jwtSecret) throw new Error('JWT_SECRET must be configured in production')
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
-  constructor() {
+  constructor(private readonly prisma: PrismaService) {
     super({
       jwtFromRequest: (request: Request) => {
         if (request?.cookies?.tm_session) return request.cookies.tm_session
@@ -23,7 +24,10 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     })
   }
 
-  validate(payload: { sub: string; email: string }) {
-    return { userId: payload.sub, email: payload.email }
+  async validate(payload: { sub: string; email: string; version?: number }) {
+    if (typeof payload.sub !== 'string' || !payload.sub) throw new UnauthorizedException()
+    const user = await this.prisma.user.findUnique({ where: { id: payload.sub }, select: { id: true, email: true, sessionVersion: true } })
+    if (!user || user.sessionVersion !== (payload.version ?? 0)) throw new UnauthorizedException()
+    return { userId: user.id, email: user.email }
   }
 }
