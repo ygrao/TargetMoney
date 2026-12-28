@@ -25,9 +25,12 @@ export class LoansController {
     return this.loans.schedule(id, req.user.userId, loanId, body as { amount: string; dueDate: string })
   }
 
+  @Post(':loanId/reconcile/:sourceId')
+  reconcile(@Param('workspaceId') id:string,@Param('loanId') loanId:string,@Param('sourceId') sourceId:string,@Req() req:AuthRequest){return this.loans.reconcile(id,req.user.userId,loanId,sourceId)}
+
   @Post(':loanId/repayments')
-  repay(@Param('workspaceId') id: string, @Param('loanId') loanId: string, @Req() req: AuthRequest, @Body() body: { amount?: string; accountId?: string; paidAt?: string; reference?: string }) {
+  repay(@Param('workspaceId') id: string, @Param('loanId') loanId: string, @Req() req: AuthRequest, @Body() body: { amount?: string; accountId?: string; paidAt?: string; reference?: string; scheduleId?: string }) {
     if (!body.amount || !/^\d+(?:\.\d{1,4})?$/.test(body.amount) || !body.paidAt) throw new BadRequestException('Valid repayment amount and date are required')
-    return this.loans.repay(id, req.user.userId, loanId, body as { amount: string; accountId?: string; paidAt: string; reference?: string })
+    return this.loans.repay(id, req.user.userId, loanId, body as { amount: string; accountId?: string; paidAt: string; reference?: string; scheduleId?: string })
   }
 }

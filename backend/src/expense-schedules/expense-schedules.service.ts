@@ -80,11 +80,9 @@ export class ExpenseSchedulesService {
     await this.assertMember(workspaceId, userId)
     const schedules = await this.prisma.expenseSchedule.findMany({ where: { workspaceId }, orderBy: [{ isActive: 'desc' }, { startsAt: 'asc' }] })
     for (const schedule of schedules) await this.generateAhead(schedule)
-    return this.prisma.expenseSchedule.findMany({
-      where: { workspaceId },
-      include: { transactions: { where: { status: 'EXPECTED' }, orderBy: { transactionDate: 'asc' }, take: 3, select: { id: true, transactionDate: true, originalAmount: true } } },
-      orderBy: [{ isActive: 'desc' }, { startsAt: 'asc' }],
-    })
+    const today=new Date();today.setHours(0,0,0,0)
+    const rows=await this.prisma.expenseSchedule.findMany({where:{workspaceId},include:{transactions:{where:{status:{in:['EXPECTED','PARTIAL','OVERDUE']}},orderBy:{transactionDate:'asc'},select:{id:true,transactionDate:true,originalAmount:true}}},orderBy:[{isActive:'desc'},{startsAt:'asc'}]})
+    return rows.map(row=>({...row,overdueCount:row.transactions.filter(t=>t.transactionDate<today).length,transactions:row.transactions.filter(t=>t.transactionDate>=today).slice(0,3)}))
   }
 
   async create(workspaceId: string, userId: string, input: ScheduleInput) {

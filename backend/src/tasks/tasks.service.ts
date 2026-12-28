@@ -19,6 +19,9 @@ type TaskInput = {
   reimbursement?: string
   status?: 'PLANNED' | 'COMPLETED' | 'CANCELLED'
   notes?: string
+  receiptDate?: string
+  receiptConfirmed?: boolean
+  linkIncome?: boolean
 }
 
 @Injectable()
@@ -35,6 +38,7 @@ export class TasksService {
     return this.prisma.workTask.findMany({
       where: { workspaceId, ...(from || to ? { taskDate: { ...(from ? { gte: new Date(from) } : {}), ...(to ? { lte: new Date(to) } : {}) } } : {}) },
       orderBy: [{ taskDate: 'desc' }, { createdAt: 'desc' }],
+      include:{transactions:{select:{id:true,status:true}}},
     })
   }
 
@@ -45,6 +49,18 @@ export class TasksService {
     return rate
   }
 
+  private async syncIncome(tx:Prisma.TransactionClient,task:Prisma.WorkTaskGetPayload<{}>) {
+    const linked = await tx.transaction.findFirst({where:{workspaceId:task.workspaceId,taskId:task.id,type:'INCOME'},include:{payments:true}})
+    const amount = (task.status==='COMPLETED'?task.actualWages:task.status==='PLANNED'?task.expectedWages:null) ?? new Prisma.Decimal(0)
+    const paid = linked?.payments.reduce((n,p)=>n.add(p.amount),new Prisma.Decimal(0)) ?? new Prisma.Decimal(0)
+    if (amount.lt(paid)) throw new BadRequestException('Work wages cannot be reduced below recorded receipts')
+    if (amount.lte(0)) {if(linked) await tx.transaction.update({where:{id:linked.id},data:{status:'CANCELLED'}});return}
+    const currencyCode = task.currencyCode ?? (await tx.workspace.findUnique({where:{id:task.workspaceId}}))?.defaultCurrency ?? 'AUD'
+    if (linked && paid.gt(0) && linked.currencyCode!==currencyCode) throw new BadRequestException('Cannot change currency after receipt')
+    const data = {description:task.title+(task.clientName?' – '+task.clientName:''),originalAmount:amount,currencyCode,transactionDate:task.taskDate,dueDate:task.receiptDate??task.taskDate,isConfirmed:task.receiptConfirmed,status:(paid.gte(amount)?'COMPLETED':paid.gt(0)?'PARTIAL':'EXPECTED') as Prisma.TransactionCreateInput['status']}
+    if (linked) await tx.transaction.update({where:{id:linked.id},data})
+    else await tx.transaction.create({data:{...data,workspaceId:task.workspaceId,taskId:task.id,type:'INCOME'}})
+  }
   async create(workspaceId: string, userId: string, input: TaskInput) {
     await this.assertMember(workspaceId, userId)
     if (!input.title?.trim() || !input.taskDate) throw new BadRequestException('Task title and date are required')
@@ -54,12 +70,14 @@ export class TasksService {
     const expectedHours = input.expectedHours !== undefined && input.expectedHours !== '' ? new Prisma.Decimal(input.expectedHours) : null
     const actualHours = input.actualHours !== undefined && input.actualHours !== '' ? new Prisma.Decimal(input.actualHours) : null
     const calculatedExpected = input.expectedWages ? new Prisma.Decimal(input.expectedWages) : (payType === 'HOURLY' && appliedRate && expectedHours ? appliedRate.mul(expectedHours) : (payType === 'PER_JOB' && appliedRate ? appliedRate : null))
-    const calculatedActual = input.actualWages ? new Prisma.Decimal(input.actualWages) : (payType === 'HOURLY' && appliedRate && actualHours ? appliedRate.mul(actualHours) : null)
-    return this.prisma.workTask.create({ data: {
+    const calculatedActual = input.actualWages ? new Prisma.Decimal(input.actualWages) : (payType === 'HOURLY' && appliedRate && actualHours ? appliedRate.mul(actualHours) : payType === 'PER_JOB' && input.status==='COMPLETED' && appliedRate ? appliedRate : null)
+    const workspace=await this.prisma.workspace.findUnique({where:{id:workspaceId}})
+    return this.prisma.$transaction(async tx=>{const task=await tx.workTask.create({ data: {
       workspaceId,
-      title: input.title.trim(),
+      title: input.title!.trim(),
       clientName: input.clientName?.trim() || null,
-      taskDate: new Date(input.taskDate),
+      taskDate: new Date(input.taskDate!),
+      receiptDate:input.receiptDate?new Date(input.receiptDate):null,receiptConfirmed:input.receiptConfirmed??false,currencyCode:savedRate?.currencyCode??workspace?.defaultCurrency??"AUD",
       expectedWages: calculatedExpected,
       actualWages: calculatedActual,
       expectedHours,
@@ -73,29 +91,32 @@ export class TasksService {
       reimbursement: input.reimbursement ? new Prisma.Decimal(input.reimbursement) : null,
       status: input.status ?? 'PLANNED',
       notes: input.notes?.trim() || null,
-    } })
+    } });await this.syncIncome(tx,task);return task},{isolationLevel:Prisma.TransactionIsolationLevel.Serializable})
   }
 
   async update(workspaceId: string, userId: string, taskId: string, input: TaskInput) {
     await this.assertMember(workspaceId, userId)
     const task = await this.prisma.workTask.findFirst({ where: { id: taskId, workspaceId } })
     if (!task) throw new NotFoundException('Task not found')
-    const savedRate = input.payRateId ? await this.resolveRate(workspaceId, input) : null
-    const appliedRate = input.appliedPayRate !== undefined ? (input.appliedPayRate === '' ? null : new Prisma.Decimal(input.appliedPayRate)) : savedRate?.rate
+    const savedRate = input.payRateId && input.payRateId!==task.payRateId ? await this.resolveRate(workspaceId, input) : null
+    const appliedRate = input.appliedPayRate !== undefined ? (input.appliedPayRate === '' ? null : new Prisma.Decimal(input.appliedPayRate)) : savedRate?.rate ?? task.appliedPayRate
     const payType = input.payType ?? savedRate?.payType ?? task.payType
     const expectedHours = input.expectedHours === undefined ? task.expectedHours : input.expectedHours === '' ? null : new Prisma.Decimal(input.expectedHours)
     const actualHours = input.actualHours === undefined ? task.actualHours : input.actualHours === '' ? null : new Prisma.Decimal(input.actualHours)
-    const expectedWages = input.expectedWages !== undefined ? (input.expectedWages === '' ? null : new Prisma.Decimal(input.expectedWages)) : (payType === 'HOURLY' && appliedRate && expectedHours ? appliedRate.mul(expectedHours) : payType === 'PER_JOB' && appliedRate ? appliedRate : undefined)
-    const actualWages = input.actualWages !== undefined ? (input.actualWages === '' ? null : new Prisma.Decimal(input.actualWages)) : (payType === 'HOURLY' && appliedRate && actualHours ? appliedRate.mul(actualHours) : undefined)
-    return this.prisma.workTask.update({ where: { id: taskId }, data: {
+    const recalcExpected=input.appliedPayRate!==undefined||input.expectedHours!==undefined||!!savedRate
+    const recalcActual=input.appliedPayRate!==undefined||input.actualHours!==undefined||!!savedRate
+    const expectedWages = input.expectedWages !== undefined ? (input.expectedWages === '' ? null : new Prisma.Decimal(input.expectedWages)) : recalcExpected ? (payType === 'HOURLY' && appliedRate && expectedHours ? appliedRate.mul(expectedHours) : payType === 'PER_JOB' && appliedRate ? appliedRate : null) : undefined
+    const actualWages = input.actualWages !== undefined ? (input.actualWages === '' ? null : new Prisma.Decimal(input.actualWages)) : recalcActual ? (payType === 'HOURLY' && appliedRate && actualHours ? appliedRate.mul(actualHours) : payType==='PER_JOB' && appliedRate && (input.status??task.status)==='COMPLETED'?appliedRate:null) : undefined
+    return this.prisma.$transaction(async tx=>{const updated=await tx.workTask.update({ where: { id: taskId }, data: {
       title: input.title?.trim(),
       clientName: input.clientName === undefined ? undefined : input.clientName.trim() || null,
       taskDate: input.taskDate ? new Date(input.taskDate) : undefined,
+      receiptDate:input.receiptDate?new Date(input.receiptDate):undefined,receiptConfirmed:input.receiptConfirmed,currencyCode:savedRate?.currencyCode,
       expectedWages,
       actualWages,
       expectedHours,
       actualHours,
-      payRateId: input.payRateId === undefined ? undefined : savedRate?.id ?? null,
+      payRateId: input.payRateId === undefined ? undefined : savedRate?.id ?? (input.payRateId===task.payRateId?task.payRateId:null),
       payType: input.payType ?? savedRate?.payType,
       appliedPayRate: input.appliedPayRate === undefined && !savedRate ? undefined : appliedRate,
       workQuantity: input.workQuantity === undefined ? undefined : input.workQuantity === '' ? null : new Prisma.Decimal(input.workQuantity),
@@ -104,6 +125,6 @@ export class TasksService {
       reimbursement: input.reimbursement === undefined ? undefined : input.reimbursement === '' ? null : new Prisma.Decimal(input.reimbursement),
       status: input.status,
       notes: input.notes === undefined ? undefined : input.notes.trim() || null,
-    } })
+    } }); const linked=await tx.transaction.findFirst({where:{workspaceId,taskId,type:'INCOME'}});if(linked||input.linkIncome) await this.syncIncome(tx,updated);return updated},{isolationLevel:Prisma.TransactionIsolationLevel.Serializable})
   }
 }

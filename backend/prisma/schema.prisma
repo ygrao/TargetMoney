@@ -89,6 +89,10 @@ model Workspace {
   defaultCurrency       String       @default("AUD")
   reportingCurrency     String       @default("AUD")
   conversionMode        String       @default("HISTORICAL")
+  workingDays           Json?
+  preferredAccountId    String?
+  displayTimeZone       String?
+  dateFormat            String?
   createdAt             DateTime     @default(now())
   updatedAt             DateTime     @updatedAt
   members               WorkspaceMember[]
@@ -239,6 +243,9 @@ model WorkTask {
   clientName     String?
   title          String
   taskDate       DateTime
+  currencyCode   String?
+  receiptDate    DateTime?
+  receiptConfirmed Boolean @default(false)
   expectedWages  Decimal?   @db.Decimal(19,4)
   actualWages    Decimal?   @db.Decimal(19,4)
   expectedHours  Decimal?   @db.Decimal(8,2)

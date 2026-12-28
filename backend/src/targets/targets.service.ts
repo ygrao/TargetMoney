@@ -47,7 +47,7 @@ export class TargetsService {
     await this.assertMember(workspaceId, userId)
     const now = new Date()
     const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
-    const workspace = await this.prisma.workspace.findUnique({ where: { id: workspaceId }, select: { defaultCurrency: true } })
+    const workspace = await this.prisma.workspace.findUnique({ where: { id: workspaceId }, select: { defaultCurrency: true, reportingCurrency:true, conversionMode:true, workingDays:true } })
     const taskCurrency = workspace?.defaultCurrency ?? 'AUD'
     const monday = new Date(today)
     monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7))
@@ -73,7 +73,7 @@ export class TargetsService {
       }),
     ])
     const earnings = new Map<string, number>()
-    for (const task of rows) if (task.actualWages) earnings.set(taskCurrency, (earnings.get(taskCurrency) ?? 0) + Number(task.actualWages))
+    for (const task of rows) if (task.actualWages) earnings.set(task.currencyCode??taskCurrency, (earnings.get(task.currencyCode??taskCurrency) ?? 0) + Number(task.actualWages))
     for (const tx of incomes) {
       const amount = tx.payments.length ? tx.payments.reduce((sum, p) => sum + Number(p.amount), 0) : tx.status === 'COMPLETED' ? Number(tx.originalAmount) : 0
       earnings.set(tx.currencyCode, (earnings.get(tx.currencyCode) ?? 0) + amount)
@@ -88,7 +88,7 @@ export class TargetsService {
     }
     const workdaysFor = (currencyCode: string): number[] => {
       const target = targets.find(t => t.currencyCode === currencyCode)
-      const raw = target?.availableDays
+      const raw = workspace?.workingDays ?? target?.availableDays
       return Array.isArray(raw) ? raw.map(Number).filter(d => Number.isInteger(d) && d >= 0 && d <= 6) : [1, 2, 3, 4, 5]
     }
     const countWorkdays = (from: Date, to: Date, days: number[]) => {
@@ -125,13 +125,12 @@ export class TargetsService {
       incomingByCurrency.set(tx.currencyCode, list)
     }
     const expenseRequirements: any[] = []
-    const consolidatedRequirements = [...pendingByCurrency.entries()].map(([currencyCode, items]) => {
+    const calculateGroup = (currencyCode:string, items:NonNullable<ReturnType<typeof pendingByCurrency.get>>, availableBalance:number, receipts:NonNullable<ReturnType<typeof incomingByCurrency.get>>, recordRows=true) => {
       items.sort((a, b) => a.dueDate.getTime() - b.dueDate.getTime())
-      const availableBalance = balanceByCurrency.get(currencyCode) ?? 0
       let cumulativeOutflows = 0
       let previousRequired = 0
       let previousExpectedRequired = 0
-      const incoming = (incomingByCurrency.get(currencyCode) ?? []).sort((a,b) => a.dueDate.getTime()-b.dueDate.getTime())
+      const incoming = receipts.sort((a,b) => a.dueDate.getTime()-b.dueDate.getTime())
       const workdays = workdaysFor(currencyCode)
       const expenseRows = items.map(item => {
         cumulativeOutflows += item.amount
@@ -155,7 +154,7 @@ export class TargetsService {
           remainingWorkdays, requiredPerWorkday: Number((remainingWorkdays > 0 ? requiredByDate / remainingWorkdays : requiredByDate).toFixed(2)),
           expectedRequiredPerWorkday: Number((remainingWorkdays > 0 ? expectedRequiredByDate / remainingWorkdays : expectedRequiredByDate).toFixed(2)),
         }
-        expenseRequirements.push(row)
+        if (recordRows) expenseRequirements.push(row)
         return row
       })
       const totalOutflows = items.reduce((sum, item) => sum + item.amount, 0)
@@ -165,8 +164,8 @@ export class TargetsService {
       const expectedIncoming = incomingByFinalDate.reduce((sum, receipt) => sum + receipt.amount, 0)
       const remainingWorkdays = countWorkdays(today, finalDueDate, workdays)
       const consolidated = calculateEarningRequirement(totalOutflows, availableBalance, confirmedIncoming, expectedIncoming, remainingWorkdays)
-      const consolidatedRequired = consolidated.conservativeRequired
-      const expectedConsolidatedRequired = consolidated.expectedRequired
+      const consolidatedRequired = Math.max(consolidated.conservativeRequired,previousRequired)
+      const expectedConsolidatedRequired = Math.max(consolidated.expectedRequired,previousExpectedRequired)
       return {
         currencyCode, availableBalance: Number(availableBalance.toFixed(2)), upcomingOutflows: Number(totalOutflows.toFixed(2)),
         confirmedIncoming: Number(confirmedIncoming.toFixed(2)), expectedIncoming: Number(expectedIncoming.toFixed(2)),
@@ -176,23 +175,44 @@ export class TargetsService {
         expectedRequiredPerWorkday: Number((remainingWorkdays > 0 ? expectedConsolidatedRequired / remainingWorkdays : expectedConsolidatedRequired).toFixed(2)),
         expenses: expenseRows,
       }
-    }).sort((a, b) => a.currencyCode.localeCompare(b.currencyCode))
+    }
+    const consolidatedRequirements = [...pendingByCurrency.entries()].map(([currency,items])=>calculateGroup(currency,items,balanceByCurrency.get(currency)??0,incomingByCurrency.get(currency)??[])).sort((a,b)=>a.currencyCode.localeCompare(b.currencyCode))
+    const reportingCurrency = workspace?.reportingCurrency ?? taskCurrency
+    const missing = new Set<string>()
+    const convert = async (value:number,currency:string,date:Date) => {
+      if (!value || currency===reportingCurrency) return value
+      const effectiveAt = workspace?.conversionMode==='CURRENT' ? now : date
+      const [a,b] = await Promise.all([
+        this.prisma.exchangeRate.findFirst({where:{workspaceId,baseCurrency:currency,quoteCurrency:reportingCurrency,effectiveAt:{lte:effectiveAt}},orderBy:{effectiveAt:'desc'}}),
+        this.prisma.exchangeRate.findFirst({where:{workspaceId,baseCurrency:reportingCurrency,quoteCurrency:currency,effectiveAt:{lte:effectiveAt}},orderBy:{effectiveAt:'desc'}})
+      ])
+      const rate = a && (!b || a.effectiveAt>=b.effectiveAt) ? Number(a.rate) : b ? 1/Number(b.rate) : null
+      if (rate===null) {missing.add(currency);return 0}
+      return value*rate
+    }
+    let reportingBalance=0
+    const reportingItems:NonNullable<ReturnType<typeof pendingByCurrency.get>>=[]
+    const reportingReceipts:NonNullable<ReturnType<typeof incomingByCurrency.get>>=[]
+    for (const [currency,amount] of balanceByCurrency) reportingBalance+=await convert(amount,currency,now)
+    for (const [currency,items] of pendingByCurrency) for (const item of items) reportingItems.push({...item,amount:await convert(item.amount,currency,item.dueDate<now?now:item.dueDate)})
+    for (const [currency,items] of incomingByCurrency) for (const item of items) reportingReceipts.push({...item,amount:await convert(item.amount,currency,item.dueDate<now?now:item.dueDate)})
+    const reportingRequirement = missing.size||!reportingItems.length ? null : calculateGroup(reportingCurrency,reportingItems,reportingBalance,reportingReceipts,false)
     return {
       asOf: now.toISOString(), weekStarts: monday.toISOString(), weekEnds: new Date(sunday.getTime()-1).toISOString(),
       targets: targets.map(t => {
         const days = Array.isArray(t.availableDays) ? t.availableDays.filter(x => Number.isInteger(x) && Number(x) >= 0 && Number(x) <= 6).map(Number) : [1,2,3,4,5]
         const workdays = days.length
-        const completedWorkdays = days.filter(d => { const date = new Date(monday); date.setUTCDate(date.getUTCDate()+d); return date < today }).length
+        const completedWorkdays = days.filter(d => { const date = new Date(monday); date.setUTCDate(date.getUTCDate()+((d+6)%7)); return date < today }).length
         const earned = earnings.get(t.currencyCode) ?? 0
         const amount = Number(t.targetAmount)
         const weeklyTarget = t.period === 'WEEKLY' ? amount : amount * workdays
         const targetToDate = t.period === 'WEEKLY' ? amount * (completedWorkdays / Math.max(workdays,1)) : amount * completedWorkdays
-        const remainingDays = days.filter(d => { const date = new Date(monday); date.setUTCDate(date.getUTCDate()+d); return date >= today }).length
+        const remainingDays = days.filter(d => { const date = new Date(monday); date.setUTCDate(date.getUTCDate()+((d+6)%7)); return date >= today }).length
         const remaining = Math.max(weeklyTarget-earned,0)
         return { id:t.id, name:t.name, period:t.period, targetAmount:amount, currencyCode:t.currencyCode, availableDays:days, workdays, completedWorkdays, earned, weeklyTarget, targetToDate, remaining, requiredPerRemainingDay:remainingDays ? remaining/remainingDays : remaining, remainingDays, progress:weeklyTarget ? Math.min(100,earned/weeklyTarget*100) : 0 }
       }),
       expenseRequirements: expenseRequirements.sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime()),
-      consolidatedRequirements,
+      consolidatedRequirements, reportingRequirement, reportingMissingCurrencies:[...missing],
     }
   }
 }

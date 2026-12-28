@@ -5,6 +5,7 @@ export type Ledger = {
   rows: { id: string; date: string; type: string; description: string; currencyCode: string; status: string; amount: string; balanceEffect: string; runningBalance: string | null }[]
 }
 const fmt = (amount: string, currency: string) => new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(Number(amount))
+const normalize=(v:string)=>v.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim()
 const displayType = (type: string) => type.toLowerCase().replace(/_/g, ' ')
 
 export default function AccountHistory({ accountId, load, revision }: { accountId: string; load: (id: string) => Promise<Ledger>; revision: number }) {
@@ -26,7 +27,7 @@ export default function AccountHistory({ accountId, load, revision }: { accountI
   if (!ledger) return <p role="status">Loading transactions…</p>
   const rows = ledger.rows.filter(r => {
     const d = new Date(r.date), date = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`
-    return (!from || date >= from) && (!to || date <= to) && (!type || r.type === type) && (!status || r.status === status) && r.description.toLowerCase().includes(query.trim().toLowerCase())
+    return (!from || date >= from) && (!to || date <= to) && (!type || r.type === type) && (!status || r.status === status) && normalize(r.description).includes(normalize(query))
   }).sort((a,b) => sort === 'description' ? a.description.localeCompare(b.description) : sort === 'oldest' ? new Date(a.date).getTime()-new Date(b.date).getTime() : new Date(b.date).getTime()-new Date(a.date).getTime())
   return <section className="account-history" aria-label="Account transaction history">
     <div className="history-summary"><span>Opening balance <strong>{fmt(ledger.openingBalance,ledger.currencyCode)}</strong></span><span>Current balance <strong>{fmt(ledger.currentBalance,ledger.currencyCode)}</strong></span></div>
@@ -41,6 +42,7 @@ export default function AccountHistory({ accountId, load, revision }: { accountI
       <button className="secondary" onClick={()=>{setQuery('');setFrom('');setTo('');setType('');setStatus('');setSort('newest')}}>Clear filters</button>
     </div>
     <p className="modal-help">Expected and unpaid movements do not change the running balance.</p>
+    <h3 className="results-heading">Results · {rows.length}</h3>
     {rows.length ? <div className="ledger-list">{rows.map(r=><article className="ledger-row" key={r.id}>
       <div><strong>{r.description}</strong><small>{new Date(r.date).toLocaleDateString()} · {displayType(r.type)} · {r.status}</small></div>
       <div><small>{r.runningBalance === null ? 'Unposted amount' : 'Amount'}</small><strong>{fmt(r.amount,r.currencyCode)} <small>{r.currencyCode}</small></strong></div>

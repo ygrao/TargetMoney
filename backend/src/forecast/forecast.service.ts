@@ -88,8 +88,8 @@ export class ForecastService {
         currencyCode, openingBalance: Number(openingBalance.toFixed(2)),
         conservativeClosing: daily[daily.length - 1]?.conservative ?? openingBalance,
         expectedClosing: daily[daily.length - 1]?.expected ?? openingBalance,
-        conservativeLowest: Math.min(...daily.map(d => d.conservative)),
-        expectedLowest: Math.min(...daily.map(d => d.expected)),
+        conservativeLowest: Math.min(openingBalance, ...daily.map(d => d.conservative)),
+        expectedLowest: Math.min(openingBalance, ...daily.map(d => d.expected)),
         firstShortfall, firstExpectedShortfall, daily,
       }
     })
@@ -140,6 +140,7 @@ export class ForecastService {
         else reportingConservative += (transaction.type === 'INCOME' ? 1 : -1) * Number(transaction.originalAmount) * rate
       }
     }
+    const reportingOpening = reportingConservative
     reportingExpected = reportingConservative
     const reportingEvents: { date: Date; type: string; amount: number; currencyCode: string; confirmed: boolean; rate: number }[] = []
     for (const transaction of transactions) {
@@ -175,6 +176,8 @@ export class ForecastService {
       days: horizonDays, from: start.toISOString(), to: end.toISOString(), currencies: results,
       reportingCurrency, conversionMode, missingCurrencies: [...reportingMissing].sort(),
       reportingDaily: reportingUnavailable ? null : reportingDaily,
+      reportingConservativeLowest: reportingUnavailable ? null : Math.min(reportingOpening, ...reportingDaily.map(d => d.conservative)),
+      reportingExpectedLowest: reportingUnavailable ? null : Math.min(reportingOpening, ...reportingDaily.map(d => d.expected)),
       reportingConservativeClosing: reportingUnavailable ? null : reportingDaily[reportingDaily.length - 1]?.conservative ?? reportingConservative,
       reportingExpectedClosing: reportingUnavailable ? null : reportingDaily[reportingDaily.length - 1]?.expected ?? reportingExpected,
     }

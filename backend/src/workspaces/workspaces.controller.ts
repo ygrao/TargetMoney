@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Param, Post, Req, UseGuards } from '@nestjs/common'
+import { BadRequestException, Body, Controller, Get, Param, Patch, Post, Req, UseGuards } from '@nestjs/common'
 import { Request } from 'express'
 import { JwtAuthGuard } from '../auth/jwt-auth.guard'
 import { WorkspacesService } from './workspaces.service'
@@ -20,6 +20,10 @@ export class WorkspacesController {
     return this.workspaces.getForUser(workspaceId, req.user.userId)
   }
 
+  @Patch(':workspaceId/settings')
+  settings(@Param('workspaceId') id:string,@Req() req:AuthenticatedRequest,@Body() body:{workingDays?:number[];preferredAccountId?:string|null;displayTimeZone?:string|null;dateFormat?:string|null}) {
+    return this.workspaces.settings(id,req.user.userId,body)
+  }
   @Post()
   create(@Body() body: {
     name?: string

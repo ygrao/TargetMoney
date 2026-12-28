@@ -27,7 +27,7 @@ export class ReportsService {
     const to = toInput ? new Date(toInput) : new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0, 23, 59, 59, 999))
     if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || from > to) throw new BadRequestException('Choose a valid report date range')
 
-    const [workspace, transactions, tasks] = await Promise.all([
+    const [workspace, transactions, tasks, loans] = await Promise.all([
       this.prisma.workspace.findUnique({ where: { id: workspaceId }, select: { defaultCurrency: true, reportingCurrency: true, conversionMode: true } }),
       this.prisma.transaction.findMany({
         where: {
@@ -41,6 +41,7 @@ export class ReportsService {
         include: { payments: true },
       }),
       this.prisma.workTask.findMany({ where: { workspaceId, taskDate: { gte: from, lte: to } }, orderBy: { taskDate: 'asc' } }),
+      this.prisma.loan.findMany({ where: { workspaceId }, include: { transactions: { include: { payments: true } } } }),
     ])
 
     const reportingCurrency = workspace?.reportingCurrency ?? 'AUD'
@@ -69,7 +70,7 @@ export class ReportsService {
       const periodPayments = tx.payments.filter(payment => payment.paidAt >= from && payment.paidAt <= to)
       const paid = periodPayments.length
         ? periodPayments.reduce((sum, payment) => sum + Number(payment.amount), 0)
-        : tx.payments.length === 0 && tx.status === 'COMPLETED' && inTransactionPeriod ? Number(tx.originalAmount) : 0
+        : tx.payments.length === 0 && tx.status === 'COMPLETED' && tx.transactionDate >= from && tx.transactionDate <= to ? Number(tx.originalAmount) : 0
       const paidAsOfEnd = tx.payments.filter(payment => payment.paidAt <= to).reduce((sum, payment) => sum + Number(payment.amount), 0)
       const outstanding = inTransactionPeriod && ['EXPECTED', 'PARTIAL', 'OVERDUE'].includes(tx.status)
         ? Math.max(0, Number(tx.originalAmount) - paidAsOfEnd)
@@ -120,6 +121,25 @@ export class ReportsService {
       }
     }
 
+    const loanRows = []
+    let reportingLoanPaid = 0
+    const loanMissing = new Set<string>()
+    for (const loan of loans) {
+      let paid = 0, periodPaid = 0, upcoming = 0
+      for (const tx of loan.transactions) {
+        const payments: {amount:Prisma.Decimal;paidAt:Date}[] = tx.payments.length ? tx.payments : tx.status === 'COMPLETED' ? [{ amount: tx.originalAmount, paidAt: tx.transactionDate }] : []
+        const transactionPaid = payments.reduce((n,p) => n + Number(p.amount),0)
+        paid += transactionPaid
+        if (['EXPECTED','PARTIAL','OVERDUE'].includes(tx.status)) upcoming += Math.max(0,Number(tx.originalAmount)-transactionPaid)
+        for (const p of payments) if (p.paidAt >= from && p.paidAt <= to) {
+          periodPaid += Number(p.amount)
+          const rate = await this.rate(workspaceId,loan.currencyCode,reportingCurrency,p.paidAt,conversionMode)
+          if (rate === null) loanMissing.add(loan.currencyCode)
+          else reportingLoanPaid += Number(p.amount)*rate
+        }
+      }
+      loanRows.push({id:loan.id,name:loan.name,currencyCode:loan.currencyCode,originalAmount:Number(loan.originalAmount),paidInPeriod:periodPaid,outstandingAmount:Math.max(0,Number(loan.originalAmount)-paid),upcomingAmount:upcoming})
+    }
     const taskCurrency = workspace?.defaultCurrency ?? 'AUD'
     const taskSummary = {
       completed: tasks.filter(task => task.status === 'COMPLETED').length,
@@ -144,6 +164,10 @@ export class ReportsService {
       totals: Array.from(totals, ([currencyCode, row]) => ({ currencyCode, ...row })),
       expenseCategories: Array.from(categories.values()).sort((a, b) => b.paid - a.paid),
       tasks: taskSummary,
+      loans: loanRows,
+      loanPaymentsReporting: loanMissing.size ? null : reportingLoanPaid,
+      loanMissingCurrencies: [...loanMissing],
+      netCashAfterLoans: loanMissing.size || missingCurrencies.size ? null : reporting.incomeReceived - reporting.expensesPaid - reportingLoanPaid,
     }
   }
 }
