@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 
 export type WorkspaceRole = 'OWNER' | 'ADMIN' | 'EDITOR' | 'VIEWER'
-export type WorkspaceAccess = { role: WorkspaceRole; memberId: string; canManage: boolean; canEdit: boolean; sharingEnabled: boolean; ownerTier?: 'FREE'|'PREMIUM'|'PRO'; finance?: {activeAccounts:number|null; reportDays:number|null; exportReports:boolean} }
+export type WorkspaceAccess = { role: WorkspaceRole; memberId: string; canManage: boolean; canEdit: boolean; sharingEnabled: boolean; ownerTier?: 'FREE'|'PREMIUM'; finance?: {activeAccounts:number|null; reportDays:number|null; exportReports:boolean} }
 export const roleName = (role: WorkspaceRole) => ({OWNER:'Owner', ADMIN:'Administrator', EDITOR:'Editor', VIEWER:'Viewer'}[role])
 type Api = (path: string, init?: RequestInit) => Promise<any>
 type Invitation = {id:string; workspaceId:string; name:string; type:string; email:string; role:WorkspaceRole; expiresAt:string}
@@ -33,7 +33,7 @@ export default function WorkspaceSharing({api, workspace, onAccept}:{api:Api; wo
       {loading?<p>Loading invitations…</p>:incoming.length?incoming.map(inv=><div className="sharing-row" key={inv.id}><strong>{inv.name}</strong><span>{inv.type==='BUSINESS'?'Business':'Personal'} · {roleName(inv.role)}</span><small>Expires {date(inv.expiresAt)}</small><div className="sharing-actions"><button className="primary" disabled={busy} onClick={()=>void act(async()=>{const result=await request('/workspace-invitations/'+inv.id+'/respond','POST',{decision:'ACCEPT'});onAccept(result.workspaceId)},'Invitation accepted.')}>Accept</button><button className="secondary" disabled={busy} onClick={()=>void act(()=>request('/workspace-invitations/'+inv.id+'/respond','POST',{decision:'DECLINE'}),'Invitation declined.')}>Decline</button></div></div>):<p>No pending invitations.</p>}
     </section>
     {workspace&&details&&<section className="panel"><h2>{workspace.name}</h2><p>Your workspace role: <strong>{roleName(details.role)}</strong></p>
-      {!details.sharingEnabled&&<p className="sharing-note">{workspace.type==='BUSINESS'?'Business sharing requires an active Pro subscription.':'Family sharing requires an active Premium or Pro subscription.'} Demo workspaces cannot be shared.</p>}
+      {!details.sharingEnabled&&<p className="sharing-note">{workspace.type==='BUSINESS'?'Business sharing requires an active Premium subscription.':'Family sharing requires an active Premium subscription.'} Demo workspaces cannot be shared.</p>}
       {details.canManage&&<>
         {details.sharingEnabled&&<form className="sharing-form" onSubmit={e=>{e.preventDefault();void act(async()=>{await request(root+'/invitations','POST',{email,role});setEmail('')},'Invitation saved. Ask the recipient to sign in with this email and open Manage members. No invitation email has been sent.')}}><h3>Invite a member</h3><label>Email address<input required type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="family@example.com"/></label><label>Workspace role<select value={role} onChange={e=>setRole(e.target.value as WorkspaceRole)}>{choices.map(r=><option key={r} value={r}>{roleName(r)}</option>)}</select></label><p className="sharing-note">Administrators manage members and settings. Editors can change financial records. Viewers can only read them. Invitations expire after 7 days.</p><button className="primary" disabled={busy||!email.trim()}>Create invitation</button></form>}
         <h3>Members</h3>

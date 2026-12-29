@@ -12,17 +12,17 @@ export type MemberInfo = Prisma.WorkspaceMemberGetPayload<{ select: typeof works
 export type WorkspaceInfo = { id: string; type: WorkspaceType; members: MemberInfo[] }
 export type WorkspaceDb = Prisma.TransactionClient
 
-export function sharingEnabled(type: WorkspaceType, owner: { email: string; accountStatus: string; subscription: SubscriptionRecord | null } | undefined, now = new Date()) {
+export function sharingEnabled(owner: { email: string; accountStatus: string; subscription: SubscriptionRecord | null } | undefined, now = new Date()) {
   if (!owner || owner.accountStatus !== 'ACTIVE' || isDemoAccount(owner.email)) return false
   const tier = effectiveTier(owner.subscription, now)
-  return type === 'BUSINESS' ? tier === 'PRO' : tier === 'PREMIUM' || tier === 'PRO'
+  return tier === 'PREMIUM'
 }
 export function workspaceAccessFor(workspace: WorkspaceInfo, userId: string) {
   const member = workspace.members.find(m => m.userId === userId)
   if (!member || member.user.accountStatus !== 'ACTIVE') return null
   const owners = workspace.members.filter(m => m.role === 'OWNER')
   const ownerTier = owners.length === 1 && owners[0].user.accountStatus === 'ACTIVE' ? effectiveTier(owners[0].user.subscription) : 'FREE'
-  const sharing = owners.length === 1 && sharingEnabled(workspace.type, owners[0].user)
+  const sharing = owners.length === 1 && sharingEnabled(owners[0].user)
   // Owners retain access to their own records even after a downgrade.
   if (member.role !== 'OWNER' && (!sharing || isDemoAccount(member.user.email))) return null
   return {

@@ -31,7 +31,7 @@ export class WorkspaceSharingService {
   private async manager(db: WorkspaceDb, workspaceId: string, actorId: string, requireSharing = false) {
     const access = await requireWorkspaceAccess(db, workspaceId, actorId)
     if (!access.canManage) throw new ForbiddenException('Only workspace owners and administrators can manage members')
-    if (requireSharing && !access.sharingEnabled) throw new ForbiddenException('An active Premium or Pro owner subscription is required to share this workspace')
+    if (requireSharing && !access.sharingEnabled) throw new ForbiddenException('An active Premium owner subscription is required to share this workspace')
     return access
   }
   private async account(db: WorkspaceDb, userId: string) {

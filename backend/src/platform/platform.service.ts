@@ -1,8 +1,8 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common'
-import { AccountStatus, Prisma, SubscriptionTier } from '@prisma/client'
+import { AccountStatus, Prisma } from '@prisma/client'
 import { PrismaService } from '../prisma/prisma.service'
 import { effectivePlatformRole, isDemoAccount, platformPermissions } from './platform-roles'
-import { effectiveTier, SubscriptionRecord } from '../subscriptions/plans'
+import { effectiveTier, recordedPlan, PlanTier, SubscriptionRecord } from '../subscriptions/plans'
 
 const roleSelect = { id: true, email: true, platformRole: true, accountStatus: true } as const
 const subscriptionSelect = {
@@ -25,17 +25,17 @@ function choice<T extends string>(input: unknown, values: readonly T[], label: s
   return input as T
 }
 
-export function planFilter(tier: SubscriptionTier, now: Date): Prisma.UserWhereInput {
-  const paid = (tier: SubscriptionTier): Prisma.UserWhereInput => ({
-    subscription: { is: { tier, status: { in: ['ACTIVE', 'TRIALING'] }, currentPeriodEnd: { gt: now } } },
-  })
+export function planFilter(tier: PlanTier, now: Date): Prisma.UserWhereInput {
+  const paid: Prisma.UserWhereInput = {
+    subscription: { is: { tier: { in: ['PREMIUM', 'PRO'] }, status: { in: ['ACTIVE', 'TRIALING'] }, currentPeriodEnd: { gt: now } } },
+  }
   // The complement includes accounts with no subscription and expired, canceled,
   // unpaid or otherwise invalid paid records, exactly as effectiveTier returns Free.
   return tier === 'FREE'
     ? { OR: [{ subscription: { is: null } }, { subscription: { is: { OR: [
       { tier: 'FREE' }, { status: { notIn: ['ACTIVE', 'TRIALING'] } }, { currentPeriodEnd: null }, { currentPeriodEnd: { lte: now } },
     ] } } }] }
-    : paid(tier)
+    : paid
 }
 
 function roleFilter(role: string): Prisma.UserWhereInput {
@@ -50,7 +50,7 @@ function roleFilter(role: string): Prisma.UserWhereInput {
 type Grant = SubscriptionRecord & { providerCustomerId?: string | null; providerSubscriptionId?: string | null }
 function grantMetadata(record: Grant | null | undefined, now: Date) {
   return {
-    plan: effectiveTier(record, now), recordedTier: record?.tier ?? 'FREE',
+    plan: effectiveTier(record, now), recordedTier: recordedPlan(record?.tier),
     status: record?.status ?? null,
     expiresAt: record?.currentPeriodEnd?.toISOString() ?? null,
     grantType: record?.grantType ?? null,
@@ -59,7 +59,7 @@ function grantMetadata(record: Grant | null | undefined, now: Date) {
 }
 
 export function subscriptionChange(body: { tier?: unknown; grantType?: unknown; expiresAt?: unknown } | undefined, now = new Date()) {
-  const tier = choice(body?.tier, ['FREE','PREMIUM','PRO'] as const, 'subscription plan')
+  const tier = choice(body?.tier, ['FREE','PREMIUM'] as const, 'subscription plan')
   if (!tier) throw new BadRequestException('Choose a subscription plan')
   if (tier === 'FREE') return { tier, status: 'CANCELED' as const, currentPeriodEnd: null, cancelAtPeriodEnd: false, grantType: null }
   const grantType = choice(body?.grantType, ['MANUAL','COMPLIMENTARY'] as const, 'grant type')
@@ -93,7 +93,7 @@ export class PlatformService {
     const now = new Date()
     const role = choice(query.role, ['USER','ADMIN','SITE_OWNER'] as const, 'role')
     const status = choice(query.status, ['ACTIVE','SUSPENDED'] as const, 'account status')
-    const tier = choice(query.plan, ['FREE','PREMIUM','PRO'] as const, 'plan')
+    const tier = choice(query.plan, ['FREE','PREMIUM'] as const, 'plan')
     const search = query.search === undefined ? '' : query.search
     if (typeof search !== 'string' || search.length > 254) throw new BadRequestException('Invalid search')
     const filters: Prisma.UserWhereInput[] = []
@@ -117,12 +117,12 @@ export class PlatformService {
     if (!(await this.me(actorId)).permissions.viewUserDirectory) throw new ForbiddenException('Site administration access is required')
     const now = new Date()
     const count = (where: Prisma.UserWhereInput) => this.prisma.user.count({ where: { AND: [nonDemo, where] } })
-    const [total, active, suspended, free, premium, pro, recent] = await Promise.all([
+    const [total, active, suspended, free, premium, recent] = await Promise.all([
       count({}), count({ accountStatus: 'ACTIVE' }), count({ accountStatus: 'SUSPENDED' }),
-      count(planFilter('FREE', now)), count(planFilter('PREMIUM', now)), count(planFilter('PRO', now)),
+      count(planFilter('FREE', now)), count(planFilter('PREMIUM', now)),
       count({ createdAt: { gte: new Date(now.getTime() - 30 * 86400000) } }),
     ])
-    return { total, active, suspended, free, premium, pro, newLast30Days: recent }
+    return { total, active, suspended, free, premium, newLast30Days: recent }
   }
 
   async changeRole(actorId: string, targetId: string, role: unknown) {

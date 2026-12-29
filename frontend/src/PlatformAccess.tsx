@@ -5,12 +5,12 @@ import { planName } from './Subscriptions'
 type Api = (path: string, init?: RequestInit) => Promise<any>
 export type PlatformRole = 'USER' | 'ADMIN' | 'SITE_OWNER'
 export type PlatformAccess = { accountId: string; role: PlatformRole; permissions: { viewUserDirectory: boolean; manageAdministratorRoles: boolean; manageAccounts: boolean; manageSubscriptions: boolean; viewAuditLog: boolean } }
-type Tier = 'FREE' | 'PREMIUM' | 'PRO'
+type Tier = 'FREE' | 'PREMIUM'
 type AccountStatus = 'ACTIVE' | 'SUSPENDED'
 type GrantType = 'MANUAL' | 'COMPLIMENTARY'
 type UserRow = { id: string; email: string; createdAt: string; lastLoginAt: string | null; role: PlatformRole; plan: Tier; recordedTier: Tier; accountStatus: AccountStatus; demo: boolean; expiresAt: string | null; grantType: GrantType | null; status: string | null; providerManaged: boolean }
 type Directory = { page: number; total: number; hasNext: boolean; users: UserRow[] }
-type Stats = { total: number; active: number; suspended: number; free: number; premium: number; pro: number; newLast30Days: number }
+type Stats = { total: number; active: number; suspended: number; free: number; premium: number; newLast30Days: number }
 type AuditEntry = { id: string; actor: string; target: string; createdAt: string; action: string; before: Record<string, unknown>; after: Record<string, unknown> }
 type Audit = { page: number; hasNext: boolean; events: AuditEntry[] }
 type Filters = { search: string; role: string; status: string; plan: string }
@@ -54,8 +54,10 @@ function Pagination({ page, hasNext, disabled, setPage }: { page: number; hasNex
 function auditValue(action: string, data: Record<string, unknown>) {
   if (action === 'ROLE_CHANGED') return roleName(data.role as PlatformRole)
   if (action === 'ACCOUNT_STATUS_CHANGED') return statusName(data.accountStatus)
-  const plan = planName(data.plan as Tier)
-  const recorded = data.recordedTier && data.recordedTier !== data.plan ? ' ('+planName(data.recordedTier as Tier)+' record)' : ''
+  // Preserve the historical name of retired plans in audit history only.
+  const auditPlanName = (value: unknown) => value === 'PRO' ? 'Pro (legacy)' : planName(value as Tier)
+  const plan = auditPlanName(data.plan)
+  const recorded = data.recordedTier && data.recordedTier !== data.plan ? ' ('+auditPlanName(data.recordedTier)+' record)' : ''
   const grant = grantName(data.grantType)
   return [plan+recorded, grant, typeof data.expiresAt==='string' ? 'Expires '+date(data.expiresAt) : ''].filter(Boolean).join(' · ')
 }
@@ -169,7 +171,7 @@ export function Administration({ api, access }: { api: Api; access: PlatformAcce
     <section className="panel admin-overview">
       <div className="panel-heading"><div><h2>User overview</h2><p>Registered accounts, excluding the demo.</p></div><button className="secondary" disabled={Boolean(busy)} onClick={()=>setRevision(r=>r+1)}>Refresh</button></div>
       {statsError?<div className="error-banner" role="alert">{statsError}</div>:stats?<div className="admin-stats">
-        {([['Total users',stats.total],['Active',stats.active],['Suspended',stats.suspended],['New in 30 days',stats.newLast30Days],['Free',stats.free],['Premium',stats.premium],['Pro',stats.pro]] as const).map(([label,value])=><div key={label} className="admin-stat"><small>{label}</small><strong>{value}</strong></div>)}
+        {([['Total users',stats.total],['Active',stats.active],['Suspended',stats.suspended],['New in 30 days',stats.newLast30Days],['Free',stats.free],['Premium',stats.premium]] as const).map(([label,value])=><div key={label} className="admin-stat"><small>{label}</small><strong>{value}</strong></div>)}
       </div>:<p role="status">Loading statistics…</p>}
     </section>
     {canAudit&&<div className="admin-tabs" aria-label="Administration views"><button className={tab==='users'?'primary':'secondary'} onClick={()=>setTab('users')}>Users</button><button className={tab==='audit'?'primary':'secondary'} onClick={()=>setTab('audit')}>Audit log</button></div>}
@@ -179,7 +181,7 @@ export function Administration({ api, access }: { api: Api; access: PlatformAcce
         <label className="admin-search">Search email<input type="search" value={draft.search} maxLength={254} placeholder="Search by email" onChange={e=>setDraft(d=>({...d,search:e.target.value}))}/></label>
         <label>Role<select value={draft.role} onChange={e=>setDraft(d=>({...d,role:e.target.value}))}><option value="">All roles</option><option value="USER">Regular User</option><option value="ADMIN">Administrator</option><option value="SITE_OWNER">Site Owner</option></select></label>
         <label>Status<select value={draft.status} onChange={e=>setDraft(d=>({...d,status:e.target.value}))}><option value="">All statuses</option><option value="ACTIVE">Active</option><option value="SUSPENDED">Suspended</option></select></label>
-        <label>Plan<select value={draft.plan} onChange={e=>setDraft(d=>({...d,plan:e.target.value}))}><option value="">All plans</option><option value="FREE">Free</option><option value="PREMIUM">Premium</option><option value="PRO">Pro</option></select></label>
+        <label>Plan<select value={draft.plan} onChange={e=>setDraft(d=>({...d,plan:e.target.value}))}><option value="">All plans</option><option value="FREE">Free</option><option value="PREMIUM">Premium</option></select></label>
         <div className="admin-filter-actions"><button className="primary" disabled={Boolean(busy)}>Apply filters</button><button type="button" className="secondary" disabled={Boolean(busy)} onClick={clearFilters}>Clear</button></div>
       </form>
       {notice && <div className="success-banner" role="status">{notice}</div>}
@@ -203,7 +205,7 @@ export function Administration({ api, access }: { api: Api; access: PlatformAcce
           </div>}
           {selected===user.id&&canSubscriptions&&!user.providerManaged&&<form className="admin-plan-form" onSubmit={e=>savePlan(e,user)}>
             <h3>Manage subscription</h3>
-            <label>Plan<select aria-label="Subscription plan" value={tier} onChange={e=>setTier(e.target.value as Tier)}><option value="FREE">Free</option><option value="PREMIUM">Premium</option><option value="PRO">Pro</option></select></label>
+            <label>Plan<select aria-label="Subscription plan" value={tier} onChange={e=>setTier(e.target.value as Tier)}><option value="FREE">Free</option><option value="PREMIUM">Premium</option></select></label>
             {tier!=='FREE'&&<>
               <label>Access type<select aria-label="Access type" value={grantType} onChange={e=>setGrantType(e.target.value as GrantType)}><option value="MANUAL">Manual assignment</option><option value="COMPLIMENTARY">Complimentary</option></select></label>
               <label>Access through date<input aria-label="Access through date" type="date" required min={localDate(new Date())} value={expiry} onChange={e=>setExpiry(e.target.value)}/></label>

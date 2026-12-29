@@ -21,7 +21,7 @@ export class ReportsService {
 
   async summary(workspaceId: string, userId: string, fromInput?: string, toInput?: string, exporting = false) {
     const access = await requireWorkspaceAccess(this.prisma, workspaceId, userId)
-    if (exporting && !access.finance.exportReports) throw new ForbiddenException({ code: 'PLAN_LIMIT', message: 'CSV and Excel report exports require Premium or Pro.' })
+    if (exporting && !access.finance.exportReports) throw new ForbiddenException({ code: 'PLAN_LIMIT', message: 'CSV and Excel report exports require Premium.' })
 
     const now = new Date()
     const from = fromInput ? new Date(fromInput) : new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1))
@@ -32,7 +32,7 @@ export class ReportsService {
     // quarterly/yearly reports on Free.
     const maxDays = access.finance.reportDays
     if (maxDays !== null && to.getTime() - from.getTime() + 1 > maxDays * 86400000 + 2 * 3600000) {
-      throw new ForbiddenException({ code: 'PLAN_LIMIT', message: 'Free reports cover up to 31 days. Longer reports require Premium or Pro.' })
+      throw new ForbiddenException({ code: 'PLAN_LIMIT', message: 'Free reports cover up to 31 days. Longer reports require Premium.' })
     }
 
 

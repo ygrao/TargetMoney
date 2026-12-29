@@ -40,7 +40,7 @@ export class WorkspacesService {
         const limit = type === 'PERSONAL' ? limits.personal : limits.business
         if (limit !== null) {
           const count = await tx.workspace.count({ where: { type, members: { some: { userId: user.id, role: 'OWNER' } } } })
-          if (count >= limit) throw new ForbiddenException(type === 'BUSINESS' && limit === 0 ? 'A Pro subscription is required to create a business workspace' : 'You have reached your plan’s workspace limit')
+          if (count >= limit) throw new ForbiddenException(type === 'BUSINESS' && limit === 0 ? 'A Premium subscription is required to create a business workspace' : 'You have reached your plan’s workspace limit')
         }
         return tx.workspace.create({
           data: {

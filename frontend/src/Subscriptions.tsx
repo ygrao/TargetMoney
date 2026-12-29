@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Check } from 'lucide-react'
 
 type Api = (path: string, init?: RequestInit) => Promise<any>
-type Tier = 'FREE' | 'PREMIUM' | 'PRO'
+type Tier = 'FREE' | 'PREMIUM'
 type Plan = { tier: Tier; name: string; description: string; price: { amountMinor: number; currency: string | null; interval: string | null } | null; features: string[] }
 type SubscriptionInfo = {
   current: { tier: Tier; status: string; paidRecord: { tier: Tier; status: string; currentPeriodEnd: string | null; cancelAtPeriodEnd: boolean; grantType: 'MANUAL' | 'COMPLIMENTARY' | null } | null }
@@ -12,7 +12,7 @@ type SubscriptionInfo = {
   workspaceRestrictionsActive?: boolean
 }
 
-export const planName = (tier: Tier) => tier === 'PRO' ? 'Pro' : tier === 'PREMIUM' ? 'Premium' : 'Free'
+export const planName = (tier: Tier) => tier === 'PREMIUM' ? 'Premium' : 'Free'
 
 export default function Subscriptions({ api }: { api: Api }) {
   const [info, setInfo] = useState<SubscriptionInfo | null>(null)

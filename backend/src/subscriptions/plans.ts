@@ -19,18 +19,18 @@ export const planCatalog = [
   {
     tier: 'PREMIUM',
     name: 'Premium',
-    description: 'For individuals who want to share financial workspaces.',
+    description: 'For individuals, families and small businesses.',
     price: null,
-    features: ['Everything in Free', 'Up to three personal workspaces', 'Family sharing with member permissions', 'Unlimited financial accounts', 'Quarterly, yearly and longer custom reports', 'CSV and Excel report exports'],
-  },
-  {
-    tier: 'PRO',
-    name: 'Pro',
-    description: 'For small businesses and teams.',
-    price: null,
-    features: ['Everything in Premium', 'Unlimited personal workspaces', 'One business workspace', 'Team access and workspace permissions'],
+    features: ['Everything in Free', 'Unlimited personal workspaces', 'One business workspace', 'Family and business team sharing with member permissions', 'Unlimited financial accounts', 'Quarterly, yearly and longer custom reports', 'CSV and Excel report exports'],
   },
 ] as const
+
+// PRO is a legacy database value only. Read it as Premium so existing grants,
+// expiry dates, historical audit entries and financial records remain intact.
+export type PlanTier = 'FREE' | 'PREMIUM'
+export function recordedPlan(tier: SubscriptionTier | null | undefined): PlanTier {
+  return tier === 'PREMIUM' || tier === 'PRO' ? 'PREMIUM' : 'FREE'
+}
 
 export type SubscriptionRecord = {
   tier: SubscriptionTier
@@ -40,20 +40,20 @@ export type SubscriptionRecord = {
   grantType?: SubscriptionGrantType | null
 }
 
-export function effectiveTier(subscription: SubscriptionRecord | null | undefined, now = new Date()): SubscriptionTier {
+export function effectiveTier(subscription: SubscriptionRecord | null | undefined, now = new Date()): PlanTier {
   if (!subscription || subscription.tier === 'FREE') return 'FREE'
   if (subscription.status !== 'ACTIVE' && subscription.status !== 'TRIALING') return 'FREE'
   // A paid record without a verified, unexpired period must fail closed.
   if (!subscription.currentPeriodEnd || subscription.currentPeriodEnd <= now) return 'FREE'
-  return subscription.tier
+  return recordedPlan(subscription.tier)
 }
 
-export function planEntitlements(tier: SubscriptionTier) {
+export function planEntitlements(tier: PlanTier) {
   return {
     personalMoneyManagement: true,
-    workspaceSharing: tier === 'PREMIUM' || tier === 'PRO',
-    businessWorkspaces: tier === 'PRO',
-    teamAccess: tier === 'PRO',
+    workspaceSharing: tier === 'PREMIUM',
+    businessWorkspaces: tier === 'PREMIUM',
+    teamAccess: tier === 'PREMIUM',
   }
 }
 
@@ -63,7 +63,7 @@ export function subscriptionView(subscription: SubscriptionRecord | null | undef
     tier,
     status: tier === 'FREE' ? 'FREE' : subscription!.status,
     paidRecord: subscription && subscription.tier !== 'FREE' ? {
-      tier: subscription.tier,
+      tier: recordedPlan(subscription.tier),
       status: subscription.status,
       currentPeriodEnd: subscription.currentPeriodEnd?.toISOString() ?? null,
       cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,
@@ -75,14 +75,14 @@ export function subscriptionView(subscription: SubscriptionRecord | null | undef
 
 // null represents unlimited owned workspaces. Invitations do not count against
 // an invitee's quota, and a downgrade never deletes or hides the owner's data.
-export function workspaceLimits(tier: SubscriptionTier): { personal: number | null; business: number } {
-  return tier === 'PRO' ? { personal: null, business: 1 } : tier === 'PREMIUM' ? { personal: 3, business: 0 } : { personal: 1, business: 0 }
+export function workspaceLimits(tier: PlanTier): { personal: number | null; business: number } {
+  return tier === 'PREMIUM' ? { personal: null, business: 1 } : { personal: 1, business: 0 }
 }
 
 // Financial limits follow the workspace OWNER, not an invited member's plan.
 // null represents unlimited. Active account counts span all owned workspaces;
 // archived accounts keep their ledger but do not take an active slot.
-export function financeLimits(tier: SubscriptionTier) {
+export function financeLimits(tier: PlanTier) {
   return tier === 'FREE'
     ? { activeAccounts: 3, reportDays: 31, exportReports: false }
     : { activeAccounts: null, reportDays: null, exportReports: true }

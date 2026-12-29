@@ -79,20 +79,33 @@ test('invalid invitations and insufficient plans/roles never grant access',async
  await assert.rejects(s.invite('family','owner','other@example.com','VIEWER'),/subscription/)
  assert.equal((await new WorkspacesService(db).listForUser('friend')).length,0)
 })
-test('Free one personal, Premium three personal, Pro exactly one business; membership does not consume ownership allowance',async()=>{
+test('Free one personal, Premium unlimited personal and exactly one business; membership does not consume ownership allowance',async()=>{
  const {db,users}=mock(),s=new WorkspacesService(db)
  const i=await new WorkspaceSharingService(db).invite('family','owner','friend@example.com','VIEWER')
  await new WorkspaceSharingService(db).respond('friend',i.id,'ACCEPT')
  await s.create({userId:'friend',name:'Mine'})
  await assert.rejects(s.create({userId:'friend',name:'Second'}),/workspace limit/)
- await assert.rejects(s.create({userId:'friend',name:'Business',type:'BUSINESS'}),/Pro subscription/)
+ await assert.rejects(s.create({userId:'friend',name:'Business',type:'BUSINESS'}),/Premium subscription/)
  await s.create({userId:'owner',name:'Two'})
  await s.create({userId:'owner',name:'Three'})
- await assert.rejects(s.create({userId:'owner',name:'Four'}),/workspace limit/)
- users.owner.subscription=paid('PRO')
  await s.create({userId:'owner',name:'Four'})
- await s.create({userId:'owner',name:'Business',type:'BUSINESS'})
+ await s.create({userId:'owner',name:'Five'})
+ const business=await s.create({userId:'owner',name:'Business',type:'BUSINESS'})
+ const sharing=new WorkspaceSharingService(db)
+ const businessInvite=await sharing.invite(business.id,'owner','friend@example.com','EDITOR')
+ await sharing.respond('friend',businessInvite.id,'ACCEPT')
+ const access=await requireWorkspaceAccess(db,business.id,'friend')
+ assert.equal(access.ownerTier,'PREMIUM');assert.equal(access.canEdit,true);assert.equal(access.sharingEnabled,true)
+ // Existing Pro grants retain the same access and limits without changing expiry.
+ users.owner.subscription=paid('PRO')
+ assert.equal((await requireWorkspaceAccess(db,business.id,'friend')).ownerTier,'PREMIUM')
+ await s.create({userId:'owner',name:'Six'})
+
  await assert.rejects(s.create({userId:'owner',name:'Second Business',type:'BUSINESS'}),/workspace limit/)
+ users.owner.subscription.currentPeriodEnd=new Date('2000-01-01')
+ assert.equal((await requireWorkspaceAccess(db,business.id,'owner')).ownerTier,'FREE')
+ await assert.rejects(requireWorkspaceAccess(db,business.id,'friend'),/do not have access/)
+ await assert.rejects(s.create({userId:'owner',name:'New personal'}),/workspace limit/)
 })
 test('Viewer reading recurring expenses does not generate records',async()=>{
  const prisma={workspaceMember:{findUnique:async()=>({role:'VIEWER'})},expenseSchedule:{findMany:async()=>[{id:'active',isActive:true,transactions:[]}]},$transaction:async()=>{throw Error('unexpected write')}}

@@ -8,7 +8,7 @@ A responsive web application for managing personal and small-business income, ex
 - Backend: Node.js, NestJS
 - Database: PostgreSQL with Prisma
 - Planned authentication: Google OAuth, OIDC, and email/password
-- Planned subscriptions: Stripe Billing for Premium and Pro
+- Planned subscriptions: Stripe Billing for Premium
 
 ## Current implementation
 

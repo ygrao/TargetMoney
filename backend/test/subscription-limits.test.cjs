@@ -63,6 +63,7 @@ test('Free report date cap and export gate; paid reporting follows owner and exp
  await assert.rejects(s.summary('mine','free','invalid',short[1]),/valid report date/)
  assert.equal((await s.summary('family','free',...long)).reportingCurrency,'AUD')
  assert.equal((await s.summary('family','viewer',...long,true)).reportingCurrency,'AUD')
+ // Legacy Pro is treated exactly as Premium, including exports.
  users.paid.subscription=paid('PRO')
  assert.equal((await s.summary('family','paid',...long,true)).reportingCurrency,'AUD')
  users.paid.subscription.currentPeriodEnd=new Date('2000-01-01')

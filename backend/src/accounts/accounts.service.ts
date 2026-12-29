@@ -42,7 +42,7 @@ export class AccountsService {
       // A Free workspace cannot have shared users; count the owner's active
       // accounts across all owned workspaces (including grandfathered ones).
       const count = await tx.account.count({ where: ownedActiveAccounts(userId) })
-      if (count >= limit) throw new ForbiddenException({ code: 'PLAN_LIMIT', message: 'The Free plan allows three active accounts. Archive an account or upgrade to Premium or Pro.' })
+      if (count >= limit) throw new ForbiddenException({ code: 'PLAN_LIMIT', message: 'The Free plan allows three active accounts. Archive an account or upgrade to Premium.' })
     }
     return access
   }

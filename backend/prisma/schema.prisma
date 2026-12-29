@@ -145,6 +145,7 @@ enum SubscriptionGrantType {
 enum SubscriptionTier {
   FREE
   PREMIUM
+  // Deprecated storage value; application treats existing PRO records as PREMIUM.
   PRO
 }
 

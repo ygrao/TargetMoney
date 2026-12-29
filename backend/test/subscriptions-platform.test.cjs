@@ -1,6 +1,6 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { planCatalog, effectiveTier, planEntitlements, subscriptionView } = require('../dist/subscriptions/plans.js')
+const { planCatalog, effectiveTier, planEntitlements, subscriptionView, workspaceLimits, financeLimits } = require('../dist/subscriptions/plans.js')
 const { SubscriptionsService } = require('../dist/subscriptions/subscriptions.service.js')
 const { effectivePlatformRole, platformPermissions } = require('../dist/platform/platform-roles.js')
 const { PlatformService, subscriptionChange, planFilter } = require('../dist/platform/platform.service.js')
@@ -10,28 +10,30 @@ const record = (tier, status = 'ACTIVE', end = future, cancelAtPeriodEnd = false
   ({ tier, status, currentPeriodEnd: end, cancelAtPeriodEnd })
 const roleAccount = (id, email, platformRole = 'USER') => ({ id, email, platformRole, accountStatus:'ACTIVE', lastLoginAt:null })
 
-test('three approved tiers and no invented paid prices; Premium sharing and Pro business/team inheritance', () => {
-  assert.deepEqual(planCatalog.map(p => p.tier), ['FREE','PREMIUM','PRO'])
+test('two approved tiers, no invented paid prices, Premium inherits business/team access', () => {
+  assert.deepEqual(planCatalog.map(p => p.tier), ['FREE','PREMIUM'])
   assert.equal(planCatalog[0].price.amountMinor, 0)
   assert.equal(planCatalog[1].price, null)
-  assert.equal(planCatalog[2].price, null)
   assert.deepEqual(planEntitlements('FREE'),{personalMoneyManagement:true,workspaceSharing:false,businessWorkspaces:false,teamAccess:false})
-  assert.deepEqual(planEntitlements('PREMIUM'),{personalMoneyManagement:true,workspaceSharing:true,businessWorkspaces:false,teamAccess:false})
-  assert.deepEqual(planEntitlements('PRO'),{personalMoneyManagement:true,workspaceSharing:true,businessWorkspaces:true,teamAccess:true})
+  assert.deepEqual(planEntitlements('PREMIUM'),{personalMoneyManagement:true,workspaceSharing:true,businessWorkspaces:true,teamAccess:true})
+  assert.deepEqual(workspaceLimits('FREE'),{personal:1,business:0})
+  assert.deepEqual(workspaceLimits('PREMIUM'),{personal:null,business:1})
+  assert.deepEqual(financeLimits('FREE'),{activeAccounts:3,reportDays:31,exportReports:false})
+  assert.deepEqual(financeLimits('PREMIUM'),{activeAccounts:null,reportDays:null,exportReports:true})
 })
 
 test('default Free, active or trialing paid access only with unexpired period, cancels at period end', () => {
   assert.equal(effectiveTier(null),'FREE')
-  assert.equal(effectiveTier(record('PRO')),'PRO')
+  assert.equal(effectiveTier(record('PRO')),'PREMIUM')
   assert.equal(effectiveTier(record('PREMIUM','TRIALING')),'PREMIUM')
-  assert.equal(effectiveTier(record('PRO','ACTIVE',future,true)),'PRO')
+  assert.equal(effectiveTier(record('PRO','ACTIVE',future,true)),'PREMIUM')
   assert.equal(effectiveTier(record('PRO','ACTIVE',past,true)),'FREE')
   assert.equal(effectiveTier(record('PRO','ACTIVE',null)),'FREE')
   for(const status of ['INCOMPLETE','PAST_DUE','UNPAID','CANCELED','PAUSED']) assert.equal(effectiveTier(record('PRO',status)),'FREE')
   const expired=subscriptionView(record('PRO','ACTIVE',past))
   assert.equal(expired.tier,'FREE')
   assert.equal(expired.entitlements.teamAccess,false)
-  assert.equal(expired.paidRecord.tier,'PRO')
+  assert.equal(expired.paidRecord.tier,'PREMIUM')
 })
 
 test('read-only subscription view only reads authenticated account and no provider identifiers',async()=>{
@@ -128,7 +130,8 @@ test('directory deny by default; administrator sees minimal account metadata, no
   assert.equal(calls(),0)
   const list=await service.directory('admin')
   assert.deepEqual(Object.keys(list.users[0]).sort(),['accountStatus','createdAt','demo','email','expiresAt','grantType','id','lastLoginAt','plan','providerManaged','recordedTier','role','status'])
-  assert.equal(list.users.find(u=>u.id==='regular').plan,'PRO')
+  assert.equal(list.users.find(u=>u.id==='regular').plan,'PREMIUM')
+  assert.equal(list.users.find(u=>u.id==='regular').recordedTier,'PREMIUM')
   assert.equal(list.users.find(u=>u.id==='regular').role,'USER')
   await assert.rejects(service.directory('owner','0'),/Invalid page/)
 })
@@ -171,7 +174,11 @@ test('HTTP plan and platform endpoints require JWT; caller cannot spoof IDs or s
     assert.equal((await fetch(base+'/api/subscriptions')).status,401)
     assert.equal((await fetch(base+'/api/platform/users')).status,401)
     const own=await fetch(base+'/api/subscriptions?userId=owner',{headers:regular}).then(r=>r.json())
-    assert.equal(own.current.tier,'PRO')
+    assert.equal(own.current.tier,'PREMIUM')
+    assert.deepEqual(own.plans.map(p=>p.tier),['FREE','PREMIUM'])
+    assert.equal(own.current.paidRecord.tier,'PREMIUM')
+    assert.equal(own.current.paidRecord.currentPeriodEnd,future.toISOString())
+    assert.deepEqual(own.current.workspaceLimits,{personal:null,business:1})
     assert.equal((await fetch(base+'/api/subscriptions',{method:'PATCH',headers:regular,body:JSON.stringify({tier:'PRO'})})).status,404)
     assert.equal((await fetch(base+'/api/platform/me',{headers:regular}).then(r=>r.json())).role,'USER')
     assert.equal((await fetch(base+'/api/platform/users',{headers:regular})).status,403)
@@ -191,6 +198,8 @@ test('HTTP plan and platform endpoints require JWT; caller cannot spoof IDs or s
     }
     assert.equal((await fetch(base+'/api/platform/stats',{headers:regular})).status,403)
     assert.equal((await fetch(base+'/api/platform/stats',{headers:admin})).status,200)
+    assert.equal((await action(owner,'subscription',{tier:'PRO',grantType:'COMPLIMENTARY',expiresAt:future.toISOString()})).status,400)
+    assert.equal((await fetch(base+'/api/platform/users?plan=PRO',{headers:owner})).status,400)
     assert.equal((await action(owner,'subscription',{tier:'PREMIUM',grantType:'COMPLIMENTARY',expiresAt:future.toISOString()})).status,200)
     assert.equal((await fetch(base+'/api/subscriptions',{headers:regular}).then(r=>r.json())).current.tier,'PREMIUM')
     assert.equal((await action(owner,'status',{status:'SUSPENDED'})).status,200)
@@ -226,7 +235,7 @@ test('HTTP plan and platform endpoints require JWT; caller cannot spoof IDs or s
 test('effective-plan filters cover missing, expired, canceled, null-expiry and active subscriptions',()=>{
   const rows=[null,record('FREE'),record('PREMIUM'),record('PRO','TRIALING'),record('PRO','ACTIVE',past),record('PRO','ACTIVE',null),record('PREMIUM','PAUSED')]
   const now=new Date('2026-12-29T00:00:00Z')
-  for(const subscription of rows)for(const tier of ['FREE','PREMIUM','PRO']){
+  for(const subscription of rows)for(const tier of ['FREE','PREMIUM']){
     assert.equal(matches({subscription},planFilter(tier,now)),effectiveTier(subscription,now)===tier)
   }
 })
@@ -237,13 +246,13 @@ test('directory search and combined filters, global statistics excluding demo, v
   const service=new PlatformService(prisma)
   users.get('regular').lastLoginAt=past
   users.get('regular').accountStatus='SUSPENDED'
-  assert.deepEqual((await service.directory('owner',{search:'REGULAR',role:'USER',status:'SUSPENDED',plan:'PRO'})).users.map(u=>u.id),['regular'])
+  assert.deepEqual((await service.directory('owner',{search:'REGULAR',role:'USER',status:'SUSPENDED',plan:'PREMIUM'})).users.map(u=>u.id),['regular'])
   assert.deepEqual((await service.directory('owner',{role:'SITE_OWNER'})).users.map(u=>u.id),['owner'])
   assert.deepEqual((await service.directory('owner',{role:'ADMIN'})).users.map(u=>u.id),['admin'])
   assert.equal((await service.directory('owner',{plan:'FREE'})).total,2)
   assert.equal((await service.directory('owner',{search:'demo@targetmoney.test'})).total,0)
   assert.deepEqual((await service.directory('owner',{search:'demo@targetmoney.test'})).users.map(u=>u.id),['demo'])
-  assert.deepEqual(await service.stats('admin'),{total:3,active:2,suspended:1,free:2,premium:0,pro:1,newLast30Days:0})
+  assert.deepEqual(await service.stats('admin'),{total:3,active:2,suspended:1,free:2,premium:1,newLast30Days:0})
   await assert.rejects(service.directory('owner',{search:['x']}),/Invalid search/)
   await assert.rejects(service.directory('owner',{role:'ROOT'}),/Invalid role/)
   await assert.rejects(service.directory('owner',{page:['1','2']}),/Invalid page/)
@@ -275,7 +284,8 @@ test('subscription grant requires expiry and source; owner can grant own plan, n
   await assert.rejects(service.changeSubscription('regular','regular',grant),/Only the Site Owner/)
   await assert.rejects(service.changeSubscription('owner','regular',{...grant,expiresAt:past.toISOString()}),/future/)
   await assert.rejects(service.changeSubscription('owner','regular',{...grant,grantType:'STRIPE'}),/Invalid grant type/)
-  await assert.rejects(service.changeSubscription('owner','regular',{tier:'PRO'}),/Choose manual/)
+  await assert.rejects(service.changeSubscription('owner','regular',{tier:'PRO'}),/Invalid subscription plan/)
+  await assert.rejects(service.changeSubscription('owner','regular',{tier:'PREMIUM'}),/Choose manual/)
   const result=await service.changeSubscription('owner','owner',grant)
   assert.equal(result.plan,'PREMIUM')
   assert.equal(result.grantType,'COMPLIMENTARY')
@@ -301,19 +311,19 @@ test('Site Owner manages demo status and plans; demo stays excluded from every u
   const {prisma,users,events}=mockPrisma()
   const service=new PlatformService(prisma)
   const before=await service.stats('owner')
-  const grant={tier:'PRO',grantType:'COMPLIMENTARY',expiresAt:future.toISOString()}
+  const grant={tier:'PREMIUM',grantType:'COMPLIMENTARY',expiresAt:future.toISOString()}
   await assert.rejects(service.changeStatus('admin','demo','SUSPENDED'),/Only the Site Owner/)
   await assert.rejects(service.changeSubscription('demo','demo',grant),/Only the Site Owner/)
   await assert.rejects(service.changeSubscription('admin','demo',grant),/Only the Site Owner/)
   await service.changeSubscription('owner','demo',grant)
   await service.changeStatus('owner','demo','SUSPENDED')
   assert.equal(users.get('demo').sessionVersion,1)
-  assert.equal(effectiveTier(users.get('demo').subscription),'PRO')
+  assert.equal(effectiveTier(users.get('demo').subscription),'PREMIUM')
   assert.deepEqual(await service.stats('owner'),before)
-  const found=await service.directory('owner',{search:'demo',status:'SUSPENDED',plan:'PRO'})
+  const found=await service.directory('owner',{search:'demo',status:'SUSPENDED',plan:'PREMIUM'})
   assert.equal(found.total,0)
   assert.equal(found.users[0].demo,true)
-  assert.equal(found.users[0].plan,'PRO')
+  assert.equal(found.users[0].plan,'PREMIUM')
   assert.equal(found.users[0].accountStatus,'SUSPENDED')
   await assert.rejects(service.changeRole('owner','demo','ADMIN'),/cannot be changed/)
   await service.changeStatus('owner','demo','ACTIVE')
@@ -322,4 +332,28 @@ test('Site Owner manages demo status and plans; demo stays excluded from every u
   assert.equal((await service.me('demo')).role,'USER')
   assert.equal(events.length,4)
   assert.deepEqual(await service.stats('owner'),before)
+})
+
+test('legacy Pro and current Premium coalesce in all totals while expired legacy stays Free',async()=>{
+  process.env.SITE_OWNER_USER_ID='owner'
+  const {prisma,users}=mockPrisma()
+  const service=new PlatformService(prisma)
+  const legacy=users.get('regular').subscription
+  users.get('admin').subscription=record('PREMIUM','TRIALING')
+  users.get('demo').subscription=record('PRO')
+  let stats=await service.stats('owner')
+  assert.equal(stats.premium,2);assert.equal(stats.free,1);assert.equal(stats.total,3)
+  assert.equal('pro' in stats,false)
+  const paid=await service.directory('owner',{plan:'PREMIUM'})
+  assert.equal(paid.total,2);assert.equal(paid.users.length,3)
+  assert(paid.users.every(u=>u.plan==='PREMIUM'))
+  assert.equal(users.get('regular').subscription,legacy)
+  assert.equal(legacy.tier,'PRO');assert.equal(legacy.currentPeriodEnd,future)
+  legacy.currentPeriodEnd=past
+  stats=await service.stats('owner')
+  assert.equal(stats.premium,1);assert.equal(stats.free,2)
+  assert.equal((await service.directory('owner',{plan:'FREE'})).users.find(u=>u.id==='regular').plan,'FREE')
+  const sub=(await new SubscriptionsService(prisma).getForUser('regular')).current
+  assert.equal(sub.tier,'FREE');assert.equal(sub.paidRecord.tier,'PREMIUM');assert.equal(sub.paidRecord.currentPeriodEnd,past.toISOString())
+  await assert.rejects(service.directory('owner',{plan:'PRO'}),/Invalid plan/)
 })
