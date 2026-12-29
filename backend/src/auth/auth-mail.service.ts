@@ -1,9 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common'
 import { PasswordPurpose } from '@prisma/client'
+import { appUrl } from './app-origin'
 
 export const authMailConfigured = () => Boolean(process.env.RESEND_API_KEY?.trim() && process.env.AUTH_EMAIL_FROM?.trim())
 export function passwordLinkUrl(purpose: PasswordPurpose, token: string): string {
-  const url = new URL('/auth/password', process.env.FRONTEND_URL || 'http://localhost:5173')
+  const url = new URL('/auth/password', appUrl())
   url.hash = new URLSearchParams({ mode: purpose.toLowerCase(), token }).toString()
   return url.href
 }

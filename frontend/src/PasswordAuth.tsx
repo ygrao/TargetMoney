@@ -6,7 +6,7 @@ type Api = (path: string, init?: RequestInit) => Promise<any>
 const post = (api: Api, path: string, body: object = {}) =>
   api('/auth/password/' + path, { method: 'POST', body: JSON.stringify(body) })
 
-export function PasswordLogin({ api, options, onLogin }: { api: Api; options: AuthOptions | null; onLogin: (id: string) => void }) {
+export function PasswordLogin({ api, options, onLogin }: { api: Api; options: AuthOptions | null; onLogin: (user: {id:string;email?:string;name?:string|null}) => void }) {
   const [mode, setMode] = useState<'login' | 'register' | 'reset'>('login')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -20,7 +20,7 @@ export function PasswordLogin({ api, options, onLogin }: { api: Api; options: Au
       if (mode === 'login') {
         await post(api, 'login', { email, password })
         const session = await api('/auth/session')
-        setPassword(''); onLogin(session.user.id)
+        setPassword(''); onLogin(session.user)
       } else {
         const result = await post(api, mode, { email })
         setMessage(result.message)

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, Req, Res, UseGuards, UseFilters, UnauthorizedException } from '@nestjs/common'
+import { Body, Controller, Get, Post, Req, Res, Header, UseGuards, UseFilters, UnauthorizedException } from '@nestjs/common'
 import { GoogleAuthGuard, googleConfigured } from './google-auth.guard'
 import { GoogleAuthFilter } from './google-auth.filter'
 import { AuthGuard } from '@nestjs/passport'
@@ -7,6 +7,7 @@ import { Request, Response } from 'express'
 import { PrismaService } from '../prisma/prisma.service'
 import { PasswordService } from './password.service'
 import { authMailConfigured } from './auth-mail.service'
+import { appUrl, sessionCookieOptions } from './app-origin'
 
 type AuthRequest = Request & { user: { id: string; userId?: string; email: string; name?: string | null; avatarUrl?: string | null; sessionVersion?: number } }
 
@@ -39,13 +40,10 @@ export class AuthController {
     await this.recordLogin(req.user.id, req.user.sessionVersion ?? 0)
     const token = this.jwt.sign({ sub: req.user.id, email: req.user.email, version: req.user.sessionVersion ?? 0 })
     res.cookie('tm_session', token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
-      path: '/api',
+      ...sessionCookieOptions(),
       maxAge: 8 * 60 * 60 * 1000,
     })
-    const frontend = process.env.FRONTEND_URL ?? 'http://localhost:5173'
+    const frontend = appUrl()
     return res.redirect(`${frontend}/auth/callback`)
   }
 
@@ -84,10 +82,7 @@ export class AuthController {
 
     const token = this.jwt.sign({ sub: user.id, email: user.email, version: user.sessionVersion })
     res.cookie('tm_session', token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
-      path: '/api',
+      ...sessionCookieOptions(),
       maxAge: 8 * 60 * 60 * 1000,
     })
     return { authenticated: true, user: { id: user.id, email } }
@@ -99,9 +94,7 @@ export class AuthController {
     await this.recordLogin(user.id, user.sessionVersion)
     const token = this.jwt.sign({ sub: user.id, email: user.email, version: user.sessionVersion })
     res.cookie('tm_session', token, {
-      httpOnly: true, secure: process.env.NODE_ENV === 'production',
-      sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
-      path: '/api', maxAge: 8 * 60 * 60 * 1000,
+      ...sessionCookieOptions(), maxAge: 8 * 60 * 60 * 1000,
     })
     return { authenticated: true, user: { id: user.id, email: user.email } }
   }
@@ -145,18 +138,16 @@ export class AuthController {
   }
 
   @Get('session')
+  @Header('Cache-Control', 'no-store')
   @UseGuards(AuthGuard('jwt'))
   session(@Req() req: AuthRequest) {
-    return { authenticated: true, user: { id: req.user.userId ?? req.user.id, email: req.user.email } }
+    return { authenticated: true, user: { id: req.user.userId ?? req.user.id, email: req.user.email, name: req.user.name ?? null } }
   }
 
   @Post('logout')
   logout(@Res({ passthrough: true }) res: Response) {
     res.clearCookie('tm_session', {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
-      path: '/api',
+      ...sessionCookieOptions(),
     })
     return { success: true }
   }

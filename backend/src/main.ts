@@ -3,11 +3,14 @@ import { NestFactory } from '@nestjs/core'
 import { AppModule } from './app.module'
 import { Request, Response, NextFunction } from 'express'
 import { allowedWriteOrigin } from './auth/request-origin'
+import { appUrl } from './auth/app-origin'
+import { frontendHosting } from './frontend-hosting'
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule)
   app.setGlobalPrefix('api')
-  const frontend = process.env.FRONTEND_URL ?? 'http://localhost:5173'
+  const frontend = appUrl()
+  app.use(frontendHosting())
   app.enableCors({ origin: new URL(frontend).origin, credentials: true })
   app.use((req: Request, res: Response, next: NextFunction) => {
     if (!allowedWriteOrigin(req.method, req.headers.origin, req.headers.cookie, frontend)) {
