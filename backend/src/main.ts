@@ -7,7 +7,7 @@ import { appUrl } from './auth/app-origin'
 import { frontendHosting } from './frontend-hosting'
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule)
+  const app = await NestFactory.create(AppModule, { rawBody: true })
   app.setGlobalPrefix('api')
   const frontend = appUrl()
   app.use(frontendHosting())

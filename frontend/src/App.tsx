@@ -116,7 +116,7 @@ export default function App(){
  const [exchangeRates,setExchangeRates]=useState<ExchangeRate[]>([])
  const [currencySummary,setCurrencySummary]=useState<CurrencySummary|null>(null)
  const [rateBase,setRateBase]=useState('USD'),[rateQuote,setRateQuote]=useState('AUD'),[rateValue,setRateValue]=useState('1.5'),[rateDate,setRateDate]=useState(today())
- const [page,setPage]=useState('Dashboard')
+ const [page,setPage]=useState(()=>['success','cancelled','returned'].includes(new URLSearchParams(window.location.search).get('billing')||'')?'Subscription':'Dashboard')
  const [error,setError]=useState('')
  const [busy,setBusy]=useState(false)
  const [showWs,setShowWs]=useState(false),[showAcc,setShowAcc]=useState(false),[showTx,setShowTx]=useState(false),[menu,setMenu]=useState(false),[paymentTarget,setPaymentTarget]=useState<Transaction|null>(null),[paymentAmount,setPaymentAmount]=useState(''),[paymentDate,setPaymentDate]=useState(today()),[paymentAccount,setPaymentAccount]=useState('')

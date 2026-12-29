@@ -1,3 +1,4 @@
+import { testBillingAllowed } from './test-billing-config'
 import { Prisma, SubscriptionGrantType, SubscriptionStatus, SubscriptionTier } from '@prisma/client'
 
 export const planCatalog = [
@@ -38,10 +39,13 @@ export type SubscriptionRecord = {
   currentPeriodEnd: Date | null
   cancelAtPeriodEnd: boolean
   grantType?: SubscriptionGrantType | null
+  testMode?: boolean
+  userId?: string
 }
 
 export function effectiveTier(subscription: SubscriptionRecord | null | undefined, now = new Date()): PlanTier {
   if (!subscription || subscription.tier === 'FREE') return 'FREE'
+  if (subscription.testMode && !testBillingAllowed(subscription.userId)) return 'FREE'
   if (subscription.status !== 'ACTIVE' && subscription.status !== 'TRIALING') return 'FREE'
   // A paid record without a verified, unexpired period must fail closed.
   if (!subscription.currentPeriodEnd || subscription.currentPeriodEnd <= now) return 'FREE'
@@ -68,6 +72,7 @@ export function subscriptionView(subscription: SubscriptionRecord | null | undef
       currentPeriodEnd: subscription.currentPeriodEnd?.toISOString() ?? null,
       cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,
       grantType: subscription.grantType ?? null,
+      testMode: subscription.testMode === true,
     } : null,
     entitlements: planEntitlements(tier),
   }

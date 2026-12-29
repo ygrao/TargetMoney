@@ -1,3 +1,4 @@
+import { testBillingUserIds } from '../subscriptions/test-billing-config'
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common'
 import { AccountStatus, Prisma } from '@prisma/client'
 import { PrismaService } from '../prisma/prisma.service'
@@ -8,9 +9,9 @@ import { pricingChange, pricingId, readPricing } from '../subscriptions/pricing'
 const roleSelect = { id: true, email: true, platformRole: true, accountStatus: true } as const
 const subscriptionSelect = {
   tier: true, status: true, currentPeriodEnd: true, cancelAtPeriodEnd: true, grantType: true,
-  providerCustomerId: true, providerSubscriptionId: true,
+  providerCustomerId: true, providerSubscriptionId: true, testMode: true, userId: true,
 } as const
-const directorySelect = { ...roleSelect, createdAt: true, lastLoginAt: true, subscription: { select: subscriptionSelect } } as const
+const directorySelect = { ...roleSelect, createdAt: true, lastLoginAt: true, subscription: { select: subscriptionSelect }, stripeTestCheckout: { select: { attemptId: true } } } as const
 const PAGE_SIZE = 25
 const nonDemo: Prisma.UserWhereInput = { NOT: { email: { equals: 'demo@targetmoney.test', mode: 'insensitive' } } }
 
@@ -28,13 +29,13 @@ function choice<T extends string>(input: unknown, values: readonly T[], label: s
 
 export function planFilter(tier: PlanTier, now: Date): Prisma.UserWhereInput {
   const paid: Prisma.UserWhereInput = {
-    subscription: { is: { tier: { in: ['PREMIUM', 'PRO'] }, status: { in: ['ACTIVE', 'TRIALING'] }, currentPeriodEnd: { gt: now } } },
+    subscription: { is: { tier: { in: ['PREMIUM', 'PRO'] }, status: { in: ['ACTIVE', 'TRIALING'] }, currentPeriodEnd: { gt: now }, OR: [{ testMode: false }, { testMode: true, userId: { in: testBillingUserIds() } }] } },
   }
   // The complement includes accounts with no subscription and expired, canceled,
   // unpaid or otherwise invalid paid records, exactly as effectiveTier returns Free.
   return tier === 'FREE'
     ? { OR: [{ subscription: { is: null } }, { subscription: { is: { OR: [
-      { tier: 'FREE' }, { status: { notIn: ['ACTIVE', 'TRIALING'] } }, { currentPeriodEnd: null }, { currentPeriodEnd: { lte: now } },
+      { tier: 'FREE' }, { status: { notIn: ['ACTIVE', 'TRIALING'] } }, { currentPeriodEnd: null }, { currentPeriodEnd: { lte: now } }, { testMode: true, userId: { notIn: testBillingUserIds() } },
     ] } } }] }
     : paid
 }
@@ -56,6 +57,7 @@ function grantMetadata(record: Grant | null | undefined, now: Date) {
     expiresAt: record?.currentPeriodEnd?.toISOString() ?? null,
     grantType: record?.grantType ?? null,
     providerManaged: Boolean(record?.providerCustomerId || record?.providerSubscriptionId),
+    testMode: record?.testMode === true,
   }
 }
 
@@ -111,6 +113,7 @@ export class PlatformService {
       id: user.id, email: user.email, createdAt: user.createdAt.toISOString(), lastLoginAt: user.lastLoginAt?.toISOString() ?? null,
       role: effectivePlatformRole(user), accountStatus: user.accountStatus, demo: isDemoAccount(user.email),
       ...grantMetadata(user.subscription, now),
+      ...(user.stripeTestCheckout ? { providerManaged: true, testMode: true } : {}),
     })) }
   }
 
@@ -170,10 +173,10 @@ export class PlatformService {
     const data = subscriptionChange(body, now)
     try {
       return await this.prisma.$transaction(async tx => {
-        const target = await tx.user.findUnique({ where: { id: targetId }, select: { ...roleSelect, subscription: { select: subscriptionSelect } } })
+        const target = await tx.user.findUnique({ where: { id: targetId }, select: { ...roleSelect, subscription: { select: subscriptionSelect }, stripeTestCheckout: { select: { attemptId: true } } } })
         if (!target) throw new NotFoundException('Account not found')
         const before = grantMetadata(target.subscription, now)
-        if (before.providerManaged) throw new ConflictException('This subscription is managed by a billing provider and cannot be changed manually')
+        if (before.providerManaged || target.stripeTestCheckout) throw new ConflictException('This subscription is managed by a billing provider and cannot be changed manually')
         if (!target.subscription && data.tier === 'FREE') return { id: targetId, ...before }
         const record = await tx.subscription.upsert({ where: { userId: targetId }, create: { userId: targetId, ...data }, update: data, select: subscriptionSelect })
         const after = grantMetadata(record, now)

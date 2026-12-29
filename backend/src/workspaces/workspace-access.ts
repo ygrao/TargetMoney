@@ -5,7 +5,7 @@ import { isDemoAccount } from '../platform/platform-roles'
 
 export const workspaceUserSelect = {
   id: true, email: true, accountStatus: true,
-  subscription: { select: { tier: true, status: true, currentPeriodEnd: true, cancelAtPeriodEnd: true } },
+  subscription: { select: { tier: true, status: true, currentPeriodEnd: true, cancelAtPeriodEnd: true, testMode: true, userId: true } },
 } as const
 export const workspaceMemberSelect = { id: true, userId: true, role: true, user: { select: workspaceUserSelect } } as const
 export type MemberInfo = Prisma.WorkspaceMemberGetPayload<{ select: typeof workspaceMemberSelect }>

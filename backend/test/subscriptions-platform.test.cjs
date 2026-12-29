@@ -7,7 +7,7 @@ const { PlatformService, subscriptionChange, planFilter } = require('../dist/pla
 const future = new Date('2099-01-01T00:00:00Z')
 const past = new Date('2000-01-01T00:00:00Z')
 const record = (tier, status = 'ACTIVE', end = future, cancelAtPeriodEnd = false) =>
-  ({ tier, status, currentPeriodEnd: end, cancelAtPeriodEnd })
+  ({ tier, status, currentPeriodEnd: end, cancelAtPeriodEnd, testMode: false })
 const roleAccount = (id, email, platformRole = 'USER') => ({ id, email, platformRole, accountStatus:'ACTIVE', lastLoginAt:null })
 
 test('two approved tiers, no invented paid prices, Premium inherits business/team access', () => {
@@ -39,7 +39,8 @@ test('default Free, active or trialing paid access only with unexpired period, c
 test('read-only subscription view only reads authenticated account and no provider identifiers',async()=>{
   const prisma={user:{findUnique:async({where,select})=>{
     assert.equal(where.id,'authenticated-user')
-    assert.deepEqual(Object.keys(select.subscription.select).sort(),['cancelAtPeriodEnd','currentPeriodEnd','grantType','status','tier'])
+    assert.equal(select.subscription,true)
+    assert.deepEqual(Object.keys(select).sort(),['accountStatus','email','id','platformRole','subscription'])
     return {subscription:null}
   }},subscriptionPricing:{findUnique:async()=>null}}
   const service=new SubscriptionsService(prisma)
@@ -96,7 +97,7 @@ function mockPrisma() {
       findMany:async({select,where,skip=0,take})=>{
         if(select.subscription){
           directoryCalls++
-          assert.deepEqual(Object.keys(select).sort(),['accountStatus','createdAt','email','id','lastLoginAt','platformRole','subscription'])
+          assert.deepEqual(Object.keys(select).sort(),['accountStatus','createdAt','email','id','lastLoginAt','platformRole','stripeTestCheckout','subscription'])
           assert.equal(take,26)
         }else assert.deepEqual(Object.keys(select).sort(),['email','id'])
         const rows=[...users.values()].filter(u=>matches(u,where))
@@ -112,7 +113,7 @@ function mockPrisma() {
     workspace:{findFirst:async()=>({id:'demo-workspace'})},
     subscription:{upsert:async({where,create,update})=>{
       const u=users.get(where.userId)
-      u.subscription={...(u.subscription||{}),...(u.subscription?update:create)}
+      u.subscription={testMode:false,userId:where.userId,...(u.subscription||{}),...(u.subscription?update:create)}
       return u.subscription
     }},
     platformRoleChange:{create:async({data})=>audit.push(data),findMany:async()=>audit.map((r,i)=>({...r,id:'role'+i,createdAt:past}))},
@@ -130,7 +131,7 @@ test('directory deny by default; administrator sees minimal account metadata, no
   await assert.rejects(service.directory('demo'),/administration access/)
   assert.equal(calls(),0)
   const list=await service.directory('admin')
-  assert.deepEqual(Object.keys(list.users[0]).sort(),['accountStatus','createdAt','demo','email','expiresAt','grantType','id','lastLoginAt','plan','providerManaged','recordedTier','role','status'])
+  assert.deepEqual(Object.keys(list.users[0]).sort(),['accountStatus','createdAt','demo','email','expiresAt','grantType','id','lastLoginAt','plan','providerManaged','recordedTier','role','status','testMode'])
   assert.equal(list.users.find(u=>u.id==='regular').plan,'PREMIUM')
   assert.equal(list.users.find(u=>u.id==='regular').recordedTier,'PREMIUM')
   assert.equal(list.users.find(u=>u.id==='regular').role,'USER')

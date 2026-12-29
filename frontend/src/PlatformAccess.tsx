@@ -9,7 +9,7 @@ export type PlatformAccess = { accountId: string; role: PlatformRole; permission
 type Tier = 'FREE' | 'PREMIUM'
 type AccountStatus = 'ACTIVE' | 'SUSPENDED'
 type GrantType = 'MANUAL' | 'COMPLIMENTARY'
-type UserRow = { id: string; email: string; createdAt: string; lastLoginAt: string | null; role: PlatformRole; plan: Tier; recordedTier: Tier; accountStatus: AccountStatus; demo: boolean; expiresAt: string | null; grantType: GrantType | null; status: string | null; providerManaged: boolean }
+type UserRow = { id: string; email: string; createdAt: string; lastLoginAt: string | null; role: PlatformRole; plan: Tier; recordedTier: Tier; accountStatus: AccountStatus; demo: boolean; expiresAt: string | null; grantType: GrantType | null; status: string | null; providerManaged: boolean; testMode?: boolean }
 type Directory = { page: number; total: number; hasNext: boolean; users: UserRow[] }
 type Stats = { total: number; active: number; suspended: number; free: number; premium: number; newLast30Days: number }
 type AuditEntry = { id: string; actor: string; target: string; createdAt: string; action: string; before: Record<string, unknown>; after: Record<string, unknown> }
@@ -202,7 +202,7 @@ export function Administration({ api, access }: { api: Api; access: PlatformAcce
             <span className={'admin-state '+(user.accountStatus==='SUSPENDED'?'suspended':'active')}>{statusName(user.accountStatus)}</span>
             <strong>{planName(user.plan)} plan{user.grantType&&user.plan!=='FREE'?' · '+grantName(user.grantType):''}</strong>
             {user.expiresAt&&<small>{user.plan==='FREE'?'Recorded period end':'Access expires'}: {date(user.expiresAt)}</small>}
-            {user.providerManaged&&<small>Managed by billing provider</small>}
+            {user.providerManaged&&<small>{user.testMode?'Stripe test subscription (no real payments)':'Managed by billing provider'}</small>}
           </div>
           {(canRoles||canAccounts||canSubscriptions)&&<div className="admin-user-actions">
             {canSubscriptions&&!user.providerManaged&&<button className="secondary" disabled={Boolean(busy)} onClick={()=>selected===user.id?setSelected(null):openPlan(user)}>{selected===user.id?'Close plan editor':'Manage plan'}</button>}
