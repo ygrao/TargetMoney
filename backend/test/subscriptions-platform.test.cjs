@@ -88,6 +88,7 @@ function mockPrisma() {
   const prisma={
     user:{
       findUnique:async({where})=>users.get(where.id)||null,
+      upsert:async({where})=>{assert.equal(where.email,'demo@targetmoney.test');return users.get('demo')},
       count:async({where})=>[...users.values()].filter(u=>matches(u,where)).length,
       findMany:async({select,where,skip=0,take})=>{
         if(select.subscription){
@@ -105,6 +106,7 @@ function mockPrisma() {
         return {count:1}
       },
     },
+    workspace:{findFirst:async()=>({id:'demo-workspace'})},
     subscription:{upsert:async({where,create,update})=>{
       const u=users.get(where.userId)
       u.subscription={...(u.subscription||{}),...(u.subscription?update:create)}
@@ -199,6 +201,25 @@ test('HTTP plan and platform endpoints require JWT; caller cannot spoof IDs or s
     assert.equal((await fetch(base+'/api/auth/session',{headers:headersFor('regular',2)})).status,200)
     assert.equal((await fetch(base+'/api/platform/audit',{headers:owner}).then(r=>r.json())).events.length,3)
 
+    // The existing shared demo login also respects suspension, revocation and reactivation.
+    const previousPassword=process.env.TEST_LOGIN_PASSWORD
+    process.env.TEST_LOGIN_PASSWORD='demo-test-only-password'
+    try {
+      const demoLogin=()=>fetch(base+'/api/auth/test-login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({password:'demo-test-only-password'})})
+      const status=(value)=>fetch(base+'/api/platform/users/demo/status',{headers:owner,method:'PATCH',body:JSON.stringify({status:value})})
+      const demoStart=await demoLogin()
+      assert.equal(demoStart.status,201)
+      const cookie=demoStart.headers.get('set-cookie').split(';')[0]
+      assert.equal((await status('SUSPENDED')).status,200)
+      assert.equal((await demoLogin()).status,401)
+      assert.equal((await fetch(base+'/api/auth/session',{headers:{cookie}})).status,401)
+      assert.equal((await status('ACTIVE')).status,200)
+      assert.equal((await fetch(base+'/api/auth/session',{headers:{cookie}})).status,401)
+      assert.equal((await demoLogin()).status,201)
+    } finally {
+      if(previousPassword===undefined)delete process.env.TEST_LOGIN_PASSWORD
+      else process.env.TEST_LOGIN_PASSWORD=previousPassword
+    }
   }finally{await app.close();delete process.env.SITE_OWNER_USER_ID}
 })
 
@@ -219,21 +240,22 @@ test('directory search and combined filters, global statistics excluding demo, v
   assert.deepEqual((await service.directory('owner',{search:'REGULAR',role:'USER',status:'SUSPENDED',plan:'PRO'})).users.map(u=>u.id),['regular'])
   assert.deepEqual((await service.directory('owner',{role:'SITE_OWNER'})).users.map(u=>u.id),['owner'])
   assert.deepEqual((await service.directory('owner',{role:'ADMIN'})).users.map(u=>u.id),['admin'])
-  assert.equal((await service.directory('owner',{plan:'FREE'})).total,3)
-  assert.deepEqual(await service.stats('admin'),{total:3,active:2,suspended:1,free:2,premium:0,pro:1,newLast30Days:0,demo:1})
+  assert.equal((await service.directory('owner',{plan:'FREE'})).total,2)
+  assert.equal((await service.directory('owner',{search:'demo@targetmoney.test'})).total,0)
+  assert.deepEqual((await service.directory('owner',{search:'demo@targetmoney.test'})).users.map(u=>u.id),['demo'])
+  assert.deepEqual(await service.stats('admin'),{total:3,active:2,suspended:1,free:2,premium:0,pro:1,newLast30Days:0})
   await assert.rejects(service.directory('owner',{search:['x']}),/Invalid search/)
   await assert.rejects(service.directory('owner',{role:'ROOT'}),/Invalid role/)
   await assert.rejects(service.directory('owner',{page:['1','2']}),/Invalid page/)
   assert.equal((await service.directory('owner',{page:'2'})).users.length,0)
 })
 
-test('owner and demo cannot be suspended; repeated suspension is idempotent and revokes sessions',async()=>{
+test('owner cannot be suspended; repeated suspension is idempotent and revokes sessions',async()=>{
   process.env.SITE_OWNER_USER_ID='owner'
   const {prisma,users,events}=mockPrisma()
   const service=new PlatformService(prisma)
   await assert.rejects(service.changeStatus('admin','regular','SUSPENDED'),/Only the Site Owner/)
   await assert.rejects(service.changeStatus('owner','owner','SUSPENDED'),/cannot be changed/)
-  await assert.rejects(service.changeStatus('owner','demo','SUSPENDED'),/cannot be changed/)
   await assert.rejects(service.changeStatus('owner','regular','DELETE'),/Choose Active or Suspended/)
   await service.changeStatus('owner','regular','SUSPENDED')
   await service.changeStatus('owner','regular','SUSPENDED')
@@ -245,13 +267,12 @@ test('owner and demo cannot be suspended; repeated suspension is idempotent and 
   assert.equal(events.length,2)
 })
 
-test('subscription grant requires expiry and source; owner can grant own plan, no demo or provider changes',async()=>{
+test('subscription grant requires expiry and source; owner can grant own plan, no provider changes',async()=>{
   process.env.SITE_OWNER_USER_ID='owner'
   const {prisma,users,events}=mockPrisma()
   const service=new PlatformService(prisma)
   const grant={tier:'PREMIUM',grantType:'COMPLIMENTARY',expiresAt:future.toISOString()}
   await assert.rejects(service.changeSubscription('regular','regular',grant),/Only the Site Owner/)
-  await assert.rejects(service.changeSubscription('owner','demo',grant),/demo subscription/)
   await assert.rejects(service.changeSubscription('owner','regular',{...grant,expiresAt:past.toISOString()}),/future/)
   await assert.rejects(service.changeSubscription('owner','regular',{...grant,grantType:'STRIPE'}),/Invalid grant type/)
   await assert.rejects(service.changeSubscription('owner','regular',{tier:'PRO'}),/Choose manual/)
@@ -273,4 +294,32 @@ test('subscription grant requires expiry and source; owner can grant own plan, n
   assert.equal(log.events[0].target,'owner@example.com')
   assert.equal(log.events[0].action,'SUBSCRIPTION_CHANGED')
   await assert.rejects(service.audit('admin'),/Only the Site Owner/)
+})
+
+test('Site Owner manages demo status and plans; demo stays excluded from every user count and cannot gain administrator access',async()=>{
+  process.env.SITE_OWNER_USER_ID='owner'
+  const {prisma,users,events}=mockPrisma()
+  const service=new PlatformService(prisma)
+  const before=await service.stats('owner')
+  const grant={tier:'PRO',grantType:'COMPLIMENTARY',expiresAt:future.toISOString()}
+  await assert.rejects(service.changeStatus('admin','demo','SUSPENDED'),/Only the Site Owner/)
+  await assert.rejects(service.changeSubscription('demo','demo',grant),/Only the Site Owner/)
+  await assert.rejects(service.changeSubscription('admin','demo',grant),/Only the Site Owner/)
+  await service.changeSubscription('owner','demo',grant)
+  await service.changeStatus('owner','demo','SUSPENDED')
+  assert.equal(users.get('demo').sessionVersion,1)
+  assert.equal(effectiveTier(users.get('demo').subscription),'PRO')
+  assert.deepEqual(await service.stats('owner'),before)
+  const found=await service.directory('owner',{search:'demo',status:'SUSPENDED',plan:'PRO'})
+  assert.equal(found.total,0)
+  assert.equal(found.users[0].demo,true)
+  assert.equal(found.users[0].plan,'PRO')
+  assert.equal(found.users[0].accountStatus,'SUSPENDED')
+  await assert.rejects(service.changeRole('owner','demo','ADMIN'),/cannot be changed/)
+  await service.changeStatus('owner','demo','ACTIVE')
+  await service.changeSubscription('owner','demo',{tier:'FREE'})
+  assert.equal(users.get('demo').sessionVersion,2)
+  assert.equal((await service.me('demo')).role,'USER')
+  assert.equal(events.length,4)
+  assert.deepEqual(await service.stats('owner'),before)
 })

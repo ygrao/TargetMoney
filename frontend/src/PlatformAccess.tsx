@@ -10,7 +10,7 @@ type AccountStatus = 'ACTIVE' | 'SUSPENDED'
 type GrantType = 'MANUAL' | 'COMPLIMENTARY'
 type UserRow = { id: string; email: string; createdAt: string; lastLoginAt: string | null; role: PlatformRole; plan: Tier; recordedTier: Tier; accountStatus: AccountStatus; demo: boolean; expiresAt: string | null; grantType: GrantType | null; status: string | null; providerManaged: boolean }
 type Directory = { page: number; total: number; hasNext: boolean; users: UserRow[] }
-type Stats = { total: number; active: number; suspended: number; free: number; premium: number; pro: number; newLast30Days: number; demo: number }
+type Stats = { total: number; active: number; suspended: number; free: number; premium: number; pro: number; newLast30Days: number }
 type AuditEntry = { id: string; actor: string; target: string; createdAt: string; action: string; before: Record<string, unknown>; after: Record<string, unknown> }
 type Audit = { page: number; hasNext: boolean; events: AuditEntry[] }
 type Filters = { search: string; role: string; status: string; plan: string }
@@ -145,7 +145,7 @@ export function Administration({ api, access }: { api: Api; access: PlatformAcce
     void mutate(user,'role',{role},'Account role updated.')
   }
   const changeStatus = (user: UserRow) => {
-    if (!canAccounts || user.demo || user.role === 'SITE_OWNER') return
+    if (!canAccounts || user.role === 'SITE_OWNER') return
     const status = user.accountStatus === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE'
     if (!window.confirm((status==='SUSPENDED'?'Suspend '+user.email+'? Existing sessions will be revoked. Financial records will be retained.':'Reactivate '+user.email+'? They will be able to sign in again.'))) return
     void mutate(user,'status',{status},status==='SUSPENDED'?'Account suspended.':'Account reactivated.')
@@ -157,7 +157,7 @@ export function Administration({ api, access }: { api: Api; access: PlatformAcce
   }
   const savePlan = (event: FormEvent, user:UserRow) => {
     event.preventDefault()
-    if (!canSubscriptions || user.demo || user.providerManaged) return
+    if (!canSubscriptions || user.providerManaged) return
     const end=tier==='FREE'?null:new Date(expiry+'T23:59:59.999')
     if (end && (!Number.isFinite(end.getTime()) || end<=new Date())) {setError('Choose a future expiry date.');return }
     const detail=tier==='FREE'?'Return '+user.email+' to Free?': 'Grant '+planName(tier)+' ('+grantName(grantType)+') to '+user.email+' until '+date(end!.toISOString())+'? No payment will be collected.'
@@ -185,23 +185,23 @@ export function Administration({ api, access }: { api: Api; access: PlatformAcce
       {notice && <div className="success-banner" role="status">{notice}</div>}
       {error && <div className="error-banner" role="alert">{error}</div>}
       {loading ? <p role="status">Loading users…</p> : directory && <>
-        <h3 className="results-heading">Results · {directory.total}</h3>
+        <h3 className="results-heading">Results · {directory.total} {directory.total===1?'user':'users'}</h3>
         {directory.users.length === 0 && <p>No matching users.</p>}
         <div className="admin-users">{directory.users.map(user => <article key={user.id} className="admin-user">
           <div className="admin-user-detail"><strong>{user.email}</strong><small>Joined {date(user.createdAt)}</small><small>Last login: {user.lastLoginAt?dateTime(user.lastLoginAt):'Not recorded yet'}</small></div>
           <div className="admin-user-status">
-            <span>{roleName(user.role)}{user.demo?' · Demo':''}</span>
+            <span>{roleName(user.role)}{user.demo&&<> · Demo <small>· excluded from totals</small></>}</span>
             <span className={'admin-state '+(user.accountStatus==='SUSPENDED'?'suspended':'active')}>{statusName(user.accountStatus)}</span>
             <strong>{planName(user.plan)} plan{user.grantType&&user.plan!=='FREE'?' · '+grantName(user.grantType):''}</strong>
             {user.expiresAt&&<small>{user.plan==='FREE'?'Recorded period end':'Access expires'}: {date(user.expiresAt)}</small>}
             {user.providerManaged&&<small>Managed by billing provider</small>}
           </div>
-          {!user.demo&&(canRoles||canAccounts||canSubscriptions)&&<div className="admin-user-actions">
+          {(canRoles||canAccounts||canSubscriptions)&&<div className="admin-user-actions">
             {canSubscriptions&&!user.providerManaged&&<button className="secondary" disabled={Boolean(busy)} onClick={()=>selected===user.id?setSelected(null):openPlan(user)}>{selected===user.id?'Close plan editor':'Manage plan'}</button>}
-            {canRoles&&user.role!=='SITE_OWNER'&&<button className="secondary" disabled={Boolean(busy)} onClick={()=>changeRole(user)}>{user.role==='ADMIN'?'Remove administrator':'Make administrator'}</button>}
+            {canRoles&&!user.demo&&user.role!=='SITE_OWNER'&&<button className="secondary" disabled={Boolean(busy)} onClick={()=>changeRole(user)}>{user.role==='ADMIN'?'Remove administrator':'Make administrator'}</button>}
             {canAccounts&&user.role!=='SITE_OWNER'&&<button className={user.accountStatus==='ACTIVE'?'secondary admin-danger':'secondary'} disabled={Boolean(busy)} onClick={()=>changeStatus(user)}>{user.accountStatus==='ACTIVE'?'Suspend account':'Reactivate account'}</button>}
           </div>}
-          {selected===user.id&&canSubscriptions&&!user.demo&&!user.providerManaged&&<form className="admin-plan-form" onSubmit={e=>savePlan(e,user)}>
+          {selected===user.id&&canSubscriptions&&!user.providerManaged&&<form className="admin-plan-form" onSubmit={e=>savePlan(e,user)}>
             <h3>Manage subscription</h3>
             <label>Plan<select aria-label="Subscription plan" value={tier} onChange={e=>setTier(e.target.value as Tier)}><option value="FREE">Free</option><option value="PREMIUM">Premium</option><option value="PRO">Pro</option></select></label>
             {tier!=='FREE'&&<>

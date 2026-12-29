@@ -12,7 +12,6 @@ const subscriptionSelect = {
 const directorySelect = { ...roleSelect, createdAt: true, lastLoginAt: true, subscription: { select: subscriptionSelect } } as const
 const PAGE_SIZE = 25
 const nonDemo: Prisma.UserWhereInput = { NOT: { email: { equals: 'demo@targetmoney.test', mode: 'insensitive' } } }
-const demo: Prisma.UserWhereInput = { email: { equals: 'demo@targetmoney.test', mode: 'insensitive' } }
 
 function pageOf(value: unknown) {
   const page = value === undefined ? 1 : typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : NaN
@@ -105,7 +104,7 @@ export class PlatformService {
     const where: Prisma.UserWhereInput = { AND: filters }
     const [rows, total] = await Promise.all([
       this.prisma.user.findMany({ where, select: directorySelect, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (page - 1) * PAGE_SIZE, take: PAGE_SIZE + 1 }),
-      this.prisma.user.count({ where }),
+      this.prisma.user.count({ where: { AND: [nonDemo, where] } }),
     ])
     return { page, total, hasNext: rows.length > PAGE_SIZE, users: rows.slice(0, PAGE_SIZE).map(user => ({
       id: user.id, email: user.email, createdAt: user.createdAt.toISOString(), lastLoginAt: user.lastLoginAt?.toISOString() ?? null,
@@ -118,12 +117,12 @@ export class PlatformService {
     if (!(await this.me(actorId)).permissions.viewUserDirectory) throw new ForbiddenException('Site administration access is required')
     const now = new Date()
     const count = (where: Prisma.UserWhereInput) => this.prisma.user.count({ where: { AND: [nonDemo, where] } })
-    const [total, active, suspended, free, premium, pro, recent, demos] = await Promise.all([
+    const [total, active, suspended, free, premium, pro, recent] = await Promise.all([
       count({}), count({ accountStatus: 'ACTIVE' }), count({ accountStatus: 'SUSPENDED' }),
       count(planFilter('FREE', now)), count(planFilter('PREMIUM', now)), count(planFilter('PRO', now)),
-      count({ createdAt: { gte: new Date(now.getTime() - 30 * 86400000) } }), this.prisma.user.count({ where: demo }),
+      count({ createdAt: { gte: new Date(now.getTime() - 30 * 86400000) } }),
     ])
-    return { total, active, suspended, free, premium, pro, newLast30Days: recent, demo: demos }
+    return { total, active, suspended, free, premium, pro, newLast30Days: recent }
   }
 
   async changeRole(actorId: string, targetId: string, role: unknown) {
@@ -151,7 +150,7 @@ export class PlatformService {
     return this.prisma.$transaction(async tx => {
       const target = await tx.user.findUnique({ where: { id: targetId }, select: roleSelect })
       if (!target) throw new NotFoundException('Account not found')
-      if (target.id === actorId || effectivePlatformRole(target) === 'SITE_OWNER' || isDemoAccount(target.email)) throw new ForbiddenException('This account status cannot be changed here')
+      if (target.id === actorId || effectivePlatformRole(target) === 'SITE_OWNER') throw new ForbiddenException('This account status cannot be changed here')
       if (target.accountStatus === status) return { id: targetId, accountStatus: status }
       const changed = await tx.user.updateMany({
         where: { id: targetId, accountStatus: target.accountStatus },
@@ -172,7 +171,6 @@ export class PlatformService {
       return await this.prisma.$transaction(async tx => {
         const target = await tx.user.findUnique({ where: { id: targetId }, select: { ...roleSelect, subscription: { select: subscriptionSelect } } })
         if (!target) throw new NotFoundException('Account not found')
-        if (isDemoAccount(target.email)) throw new ForbiddenException('The demo subscription cannot be changed')
         const before = grantMetadata(target.subscription, now)
         if (before.providerManaged) throw new ConflictException('This subscription is managed by a billing provider and cannot be changed manually')
         if (!target.subscription && data.tier === 'FREE') return { id: targetId, ...before }
