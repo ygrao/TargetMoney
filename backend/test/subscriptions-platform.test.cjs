@@ -42,7 +42,7 @@ test('read-only subscription view only reads authenticated account and no provid
   }}}
   const service=new SubscriptionsService(prisma)
   const result=await service.getForUser('authenticated-user')
-  assert.equal(result.current.tier,'FREE');assert.equal(result.billingAvailable,false);assert.equal(result.restrictionsActive,false)
+  assert.equal(result.current.tier,'FREE');assert.equal(result.billingAvailable,false);assert.equal(result.restrictionsActive,true);assert.deepEqual(result.current.financeLimits,{activeAccounts:3,reportDays:31,exportReports:false})
   await assert.rejects(new SubscriptionsService({user:{findUnique:async()=>null}}).getForUser('unknown'),/Unauthorized/)
 })
 

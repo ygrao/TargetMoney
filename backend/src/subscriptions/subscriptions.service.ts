@@ -1,6 +1,6 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common'
 import { PrismaService } from '../prisma/prisma.service'
-import { planCatalog, subscriptionView, workspaceLimits } from './plans'
+import { planCatalog, subscriptionView, workspaceLimits, financeLimits } from './plans'
 
 @Injectable()
 export class SubscriptionsService {
@@ -14,11 +14,11 @@ export class SubscriptionsService {
     if (!user) throw new UnauthorizedException()
     const current = subscriptionView(user.subscription)
     return {
-      current: { ...current, workspaceLimits: workspaceLimits(current.tier) },
+      current: { ...current, workspaceLimits: workspaceLimits(current.tier), financeLimits: financeLimits(current.tier) },
       plans: planCatalog,
-      // Workspace creation and sharing are enforced. Other plan limits and billing are pending.
+      // Entitlements are enforced by API; billing remains pending.
       billingAvailable: false,
-      restrictionsActive: false,
+      restrictionsActive: true,
       workspaceRestrictionsActive: true,
     }
   }

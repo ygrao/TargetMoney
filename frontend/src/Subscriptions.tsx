@@ -42,7 +42,7 @@ export default function Subscriptions({ api }: { api: Api }) {
     </div>
     {(!info.billingAvailable || !info.restrictionsActive) && <section className="panel subscription-note">
       <h3>Development preview</h3>
-      <p>Workspace limits and sharing are active. Paid checkout and the remaining finance feature limits have not been activated.</p>
+      <p>Plan limits and sharing are active. Paid checkout and automatic renewals are not yet available.</p>
     </section>}
   </div>
 }

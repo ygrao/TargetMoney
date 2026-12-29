@@ -42,11 +42,13 @@ test('incomplete historical movement is disclosed',()=>{
 })
 test('archived list is opt-in and restore is scoped to workspace',async()=>{
   let listWhere,findWhere,updateData
-  const service=new AccountsService({workspaceMember:{findUnique:async()=>({})},account:{
-    findMany:async({where})=>{listWhere=where;return []},
+  const db={workspaceMember:{findUnique:async()=>({})},workspace:{findUnique:async()=>({id:'ws',type:'PERSONAL',members:[{id:'m',userId:'user',role:'OWNER',user:{id:'user',email:'owner@example.com',accountStatus:'ACTIVE',subscription:null}}]})},account:{
+    count:async()=>0,findMany:async({where})=>{listWhere=where;return []},
     findFirst:async({where})=>{findWhere=where;return account()},
     update:async({data})=>{updateData=data;return {...account(),...data}}
-  }})
+  }}
+  db.$transaction=async f=>f(db)
+  const service=new AccountsService(db)
   await service.list('ws','user')
   assert.deepEqual(listWhere,{workspaceId:'ws',isArchived:false})
   await service.list('ws','user',true)

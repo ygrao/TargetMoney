@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 
 export type WorkspaceRole = 'OWNER' | 'ADMIN' | 'EDITOR' | 'VIEWER'
-export type WorkspaceAccess = { role: WorkspaceRole; memberId: string; canManage: boolean; canEdit: boolean; sharingEnabled: boolean }
+export type WorkspaceAccess = { role: WorkspaceRole; memberId: string; canManage: boolean; canEdit: boolean; sharingEnabled: boolean; ownerTier?: 'FREE'|'PREMIUM'|'PRO'; finance?: {activeAccounts:number|null; reportDays:number|null; exportReports:boolean} }
 export const roleName = (role: WorkspaceRole) => ({OWNER:'Owner', ADMIN:'Administrator', EDITOR:'Editor', VIEWER:'Viewer'}[role])
 type Api = (path: string, init?: RequestInit) => Promise<any>
 type Invitation = {id:string; workspaceId:string; name:string; type:string; email:string; role:WorkspaceRole; expiresAt:string}

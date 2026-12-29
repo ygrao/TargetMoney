@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common'
 import { PrismaService } from '../prisma/prisma.service'
 import { Prisma } from '@prisma/client'
-import { effectiveTier, workspaceLimits } from '../subscriptions/plans'
+import { effectiveTier, workspaceLimits, ownedActiveAccounts } from '../subscriptions/plans'
 import { requireWorkspaceAccess, workspaceAccessFor, workspaceMemberSelect, workspaceUserSelect } from './workspace-access'
 
 type CreateWorkspaceInput = {
@@ -61,7 +61,8 @@ export class WorkspacesService {
   async getForUser(workspaceId: string, userId: string) {
     const access = await requireWorkspaceAccess(this.prisma, workspaceId, userId)
     const workspace = await this.get(workspaceId)
-    return { ...workspace, members: [{ role: access.role }], access }
+    const activeAccountsUsed = access.finance.activeAccounts !== null && access.role === 'OWNER' ? await this.prisma.account.count({ where: ownedActiveAccounts(userId) }) : null
+    return { ...workspace, members: [{ role: access.role }], access, activeAccountsUsed }
   }
 
   async settings(workspaceId: string,userId: string,input:{workingDays?:number[];preferredAccountId?:string|null;displayTimeZone?:string|null;dateFormat?:string|null}) {

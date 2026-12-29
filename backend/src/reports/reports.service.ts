@@ -1,6 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common'
 import { Prisma } from '@prisma/client'
 import { PrismaService } from '../prisma/prisma.service'
+import { requireWorkspaceAccess } from '../workspaces/workspace-access'
 
 @Injectable()
 export class ReportsService {
@@ -18,14 +19,22 @@ export class ReportsService {
     return inverse ? 1 / Number(inverse.rate) : null
   }
 
-  async summary(workspaceId: string, userId: string, fromInput?: string, toInput?: string) {
-    const member = await this.prisma.workspaceMember.findUnique({ where: { workspaceId_userId: { workspaceId, userId } } })
-    if (!member) throw new ForbiddenException('You do not have access to this workspace')
+  async summary(workspaceId: string, userId: string, fromInput?: string, toInput?: string, exporting = false) {
+    const access = await requireWorkspaceAccess(this.prisma, workspaceId, userId)
+    if (exporting && !access.finance.exportReports) throw new ForbiddenException({ code: 'PLAN_LIMIT', message: 'CSV and Excel report exports require Premium or Pro.' })
 
     const now = new Date()
     const from = fromInput ? new Date(fromInput) : new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1))
     const to = toInput ? new Date(toInput) : new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0, 23, 59, 59, 999))
     if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || from > to) throw new BadRequestException('Choose a valid report date range')
+    // Local calendar periods are encoded as ISO timestamps by the browser.
+    // Allow a two-hour DST tolerance for a 31-day period without enabling
+    // quarterly/yearly reports on Free.
+    const maxDays = access.finance.reportDays
+    if (maxDays !== null && to.getTime() - from.getTime() + 1 > maxDays * 86400000 + 2 * 3600000) {
+      throw new ForbiddenException({ code: 'PLAN_LIMIT', message: 'Free reports cover up to 31 days. Longer reports require Premium or Pro.' })
+    }
+
 
     const [workspace, transactions, tasks, loans] = await Promise.all([
       this.prisma.workspace.findUnique({ where: { id: workspaceId }, select: { defaultCurrency: true, reportingCurrency: true, conversionMode: true } }),

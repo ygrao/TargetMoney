@@ -1,6 +1,6 @@
 import { ForbiddenException, UnauthorizedException } from '@nestjs/common'
 import { Prisma, WorkspaceRole, WorkspaceType } from '@prisma/client'
-import { effectiveTier, SubscriptionRecord } from '../subscriptions/plans'
+import { effectiveTier, SubscriptionRecord, financeLimits } from '../subscriptions/plans'
 import { isDemoAccount } from '../platform/platform-roles'
 
 export const workspaceUserSelect = {
@@ -21,6 +21,7 @@ export function workspaceAccessFor(workspace: WorkspaceInfo, userId: string) {
   const member = workspace.members.find(m => m.userId === userId)
   if (!member || member.user.accountStatus !== 'ACTIVE') return null
   const owners = workspace.members.filter(m => m.role === 'OWNER')
+  const ownerTier = owners.length === 1 && owners[0].user.accountStatus === 'ACTIVE' ? effectiveTier(owners[0].user.subscription) : 'FREE'
   const sharing = owners.length === 1 && sharingEnabled(workspace.type, owners[0].user)
   // Owners retain access to their own records even after a downgrade.
   if (member.role !== 'OWNER' && (!sharing || isDemoAccount(member.user.email))) return null
@@ -28,6 +29,8 @@ export function workspaceAccessFor(workspace: WorkspaceInfo, userId: string) {
     role: member.role,
     memberId: member.id,
     sharingEnabled: sharing,
+    ownerTier,
+    finance: financeLimits(ownerTier),
     canManage: member.role === 'OWNER' || member.role === 'ADMIN',
     canEdit: member.role !== 'VIEWER',
   }
