@@ -41,10 +41,10 @@ test('read-only subscription view only reads authenticated account and no provid
     assert.equal(where.id,'authenticated-user')
     assert.deepEqual(Object.keys(select.subscription.select).sort(),['cancelAtPeriodEnd','currentPeriodEnd','grantType','status','tier'])
     return {subscription:null}
-  }}}
+  }},subscriptionPricing:{findUnique:async()=>null}}
   const service=new SubscriptionsService(prisma)
   const result=await service.getForUser('authenticated-user')
-  assert.equal(result.current.tier,'FREE');assert.equal(result.billingAvailable,false);assert.equal(result.restrictionsActive,true);assert.deepEqual(result.current.financeLimits,{activeAccounts:3,reportDays:31,exportReports:false})
+  assert.equal(result.current.tier,'FREE');assert.equal(result.billingAvailable,false);assert.equal(result.restrictionsActive,true);assert.deepEqual(result.pricing.offers.map(o=>o.amountMinor),[1200]);assert.deepEqual(result.current.financeLimits,{activeAccounts:3,reportDays:31,exportReports:false})
   await assert.rejects(new SubscriptionsService({user:{findUnique:async()=>null}}).getForUser('unknown'),/Unauthorized/)
 })
 
@@ -88,6 +88,7 @@ function mockPrisma() {
   const audit=[], events=[]
   let directoryCalls=0
   const prisma={
+    subscriptionPricing:{findUnique:async()=>null},
     user:{
       findUnique:async({where})=>users.get(where.id)||null,
       upsert:async({where})=>{assert.equal(where.email,'demo@targetmoney.test');return users.get('demo')},

@@ -25,6 +25,16 @@ export class PlatformController {
     return this.platform.stats(req.user.userId)
   }
 
+  @Get('pricing')
+  pricing(@Req() req: PlatformRequest) {
+    return this.platform.pricing(req.user.userId)
+  }
+
+  @Patch('pricing')
+  changePricing(@Req() req: PlatformRequest, @Body() body: unknown) {
+    return this.platform.changePricing(req.user.userId, body)
+  }
+
   @Get('audit')
   audit(@Req() req: PlatformRequest, @Query() query: Record<string, unknown>) {
     return this.platform.audit(req.user.userId, query)

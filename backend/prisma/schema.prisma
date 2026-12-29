@@ -175,6 +175,21 @@ model Subscription {
   user                   User               @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
+// One global Premium price configuration. Only the Site Owner may edit it.
+model SubscriptionPricing {
+  id                 String   @id
+  version            Int      @default(1)
+  monthlyAmountMinor Int
+  monthlyEnabled     Boolean
+  annualAmountMinor  Int
+  annualEnabled      Boolean
+  introAmountMinor   Int
+  introEnabled       Boolean
+  introEndsAt        DateTime?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+}
+
 // Site Owner is resolved only from an explicitly configured account ID.
 // The DB field deliberately cannot assign ownership.
 enum AssignedPlatformRole {
@@ -195,6 +210,7 @@ model PlatformRoleChange {
 enum PlatformAuditAction {
   ACCOUNT_STATUS_CHANGED
   SUBSCRIPTION_CHANGED
+  PRICING_CHANGED
 }
 
 // Only administrative metadata is recorded, never credentials or financial records.

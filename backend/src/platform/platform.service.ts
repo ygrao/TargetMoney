@@ -3,6 +3,7 @@ import { AccountStatus, Prisma } from '@prisma/client'
 import { PrismaService } from '../prisma/prisma.service'
 import { effectivePlatformRole, isDemoAccount, platformPermissions } from './platform-roles'
 import { effectiveTier, recordedPlan, PlanTier, SubscriptionRecord } from '../subscriptions/plans'
+import { pricingChange, pricingId, readPricing } from '../subscriptions/pricing'
 
 const roleSelect = { id: true, email: true, platformRole: true, accountStatus: true } as const
 const subscriptionSelect = {
@@ -185,6 +186,36 @@ export class PlatformService {
     }
   }
 
+  async pricing(actorId: string) {
+    if ((await this.me(actorId)).role !== 'SITE_OWNER') throw new ForbiddenException('Only the Site Owner can manage pricing')
+    return readPricing(this.prisma)
+  }
+
+  async changePricing(actorId: string, body: unknown) {
+    if ((await this.me(actorId)).role !== 'SITE_OWNER') throw new ForbiddenException('Only the Site Owner can manage pricing')
+    const { version, introEndsAt, ...settings } = pricingChange(body)
+    try {
+      return await this.prisma.$transaction(async tx => {
+        const before = await readPricing(tx)
+        if (before.version !== version) throw new ConflictException('Pricing changed. Refresh and try again.')
+        const data = { ...settings, introEndsAt: introEndsAt ? new Date(introEndsAt) : null }
+        if (version === 0) {
+          await tx.subscriptionPricing.create({ data: { id: pricingId, ...data, version: 1 } })
+        } else {
+          const changed = await tx.subscriptionPricing.updateMany({ where: { id: pricingId, version }, data: { ...data, version: { increment: 1 } } })
+          if (changed.count !== 1) throw new ConflictException('Pricing changed. Refresh and try again.')
+        }
+        const after = await readPricing(tx)
+        // A pricing change never modifies existing subscription records or charges users.
+        await tx.platformAuditEvent.create({ data: { actorId, targetId: 'subscription-pricing', action: 'PRICING_CHANGED', before, after } })
+        return after
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && ['P2002','P2034'].includes(error.code)) throw new ConflictException('Pricing changed. Refresh and try again.')
+      throw error
+    }
+  }
+
   async audit(actorId: string, query: Record<string, unknown> = {}) {
     if (!(await this.me(actorId)).permissions.viewAuditLog) throw new ForbiddenException('Only the Site Owner can view audit logs')
     const page = pageOf(query.page)
@@ -197,7 +228,7 @@ export class PlatformService {
     const ids = [...new Set(visible.flatMap(r => [r.actorId, r.targetId]))]
     const names = new Map((await this.prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, email: true } })).map(u => [u.id, u.email]))
     return { page, kind, hasNext: rows.length > PAGE_SIZE, events: visible.map(r => ({
-      id: r.id, action: r.action, actor: names.get(r.actorId) ?? r.actorId, target: names.get(r.targetId) ?? r.targetId,
+      id: r.id, action: r.action, actor: names.get(r.actorId) ?? r.actorId, target: r.action === 'PRICING_CHANGED' ? 'Premium pricing' : names.get(r.targetId) ?? r.targetId,
       createdAt: r.createdAt.toISOString(), before: r.before, after: r.after,
     })) }
   }

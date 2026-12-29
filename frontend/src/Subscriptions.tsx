@@ -4,9 +4,11 @@ import { Check } from 'lucide-react'
 type Api = (path: string, init?: RequestInit) => Promise<any>
 type Tier = 'FREE' | 'PREMIUM'
 type Plan = { tier: Tier; name: string; description: string; price: { amountMinor: number; currency: string | null; interval: string | null } | null; features: string[] }
+type Offer = {code:string;amountMinor:number;currency:'AUD';interval:'MONTH'|'YEAR';introductory:boolean;offerEndsAt:string|null}
 type SubscriptionInfo = {
   current: { tier: Tier; status: string; paidRecord: { tier: Tier; status: string; currentPeriodEnd: string | null; cancelAtPeriodEnd: boolean; grantType: 'MANUAL' | 'COMPLIMENTARY' | null } | null }
   plans: Plan[]
+  pricing?: {currency:'AUD';offers:Offer[]}
   billingAvailable: boolean
   restrictionsActive: boolean
   workspaceRestrictionsActive?: boolean
@@ -35,7 +37,7 @@ export default function Subscriptions({ api }: { api: Api }) {
       {info.plans.map(plan => <article key={plan.tier} className={'panel plan-card'+(plan.tier===info.current.tier?' selected-plan':'')}>
         <div className="plan-title"><h2>{plan.name}</h2>{plan.tier === info.current.tier && <span className="plan-current-tag">Current plan</span>}</div>
         <p className="plan-description">{plan.description}</p>
-        <strong className="plan-price">{plan.price?.amountMinor === 0 ? 'Free' : 'Pricing to be announced'}</strong>
+        {plan.tier==='FREE'?<strong className="plan-price">Free</strong>:<div className="plan-offers">{info.pricing?.offers.length?info.pricing.offers.map(offer=><div className="plan-offer" key={offer.code}><small>{offer.introductory?'Introductory annual':offer.interval==='MONTH'?'Monthly':'Annual'}</small><strong className="plan-price">A${(offer.amountMinor/100).toLocaleString('en-AU',{minimumFractionDigits:2,maximumFractionDigits:2})}/{offer.interval==='MONTH'?'month':'year'}</strong>{offer.offerEndsAt&&<small>Offer ends {new Date(offer.offerEndsAt).toLocaleString('en-AU',{dateStyle:'medium',timeStyle:'short'})}</small>}</div>):<strong className="plan-price">{info.pricing?'No paid billing options currently offered':'Pricing to be announced'}</strong>}</div>}
         <ul className="plan-features">{plan.features.map(feature => <li key={feature}><Check size={17} aria-hidden="true"/><span>{feature}</span></li>)}</ul>
         {plan.tier !== 'FREE' && <div className="plan-availability">Not available for purchase yet</div>}
       </article>)}

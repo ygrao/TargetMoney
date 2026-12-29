@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from 'react'
 import { ShieldCheck } from 'lucide-react'
 import { planName } from './Subscriptions'
+import PricingManagement from './PricingManagement'
 
 type Api = (path: string, init?: RequestInit) => Promise<any>
 export type PlatformRole = 'USER' | 'ADMIN' | 'SITE_OWNER'
@@ -54,6 +55,10 @@ function Pagination({ page, hasNext, disabled, setPage }: { page: number; hasNex
 function auditValue(action: string, data: Record<string, unknown>) {
   if (action === 'ROLE_CHANGED') return roleName(data.role as PlatformRole)
   if (action === 'ACCOUNT_STATUS_CHANGED') return statusName(data.accountStatus)
+  if (action === 'PRICING_CHANGED') {
+    const price = (value: unknown) => typeof value==='number'?'A$'+(value/100).toLocaleString('en-AU',{minimumFractionDigits:2,maximumFractionDigits:2}):'—'
+    return ['Intro annual '+price(data.introAmountMinor)+(data.introEnabled?' enabled':' disabled'),'Monthly '+price(data.monthlyAmountMinor)+(data.monthlyEnabled?' enabled':' disabled'),'Annual '+price(data.annualAmountMinor)+(data.annualEnabled?' enabled':' disabled'),typeof data.introEndsAt==='string'?'Offer ends '+dateTime(data.introEndsAt):'No offer expiry'].join(' · ')
+  }
   // Preserve the historical name of retired plans in audit history only.
   const auditPlanName = (value: unknown) => value === 'PRO' ? 'Pro (legacy)' : planName(value as Tier)
   const plan = auditPlanName(data.plan)
@@ -80,7 +85,7 @@ function AuditLog({ api, revision }: { api: Api; revision: number }) {
     {error ? <div className="error-banner" role="alert">{error}</div> : !log ? <p role="status">Loading audit log…</p> : <>
       {!log.events.length && <p>No changes recorded.</p>}
       {log.events.map(event=><article className="admin-audit-event" key={event.id}>
-        <div className="admin-audit-heading"><strong>{event.action==='ROLE_CHANGED'?'Role changed':event.action==='ACCOUNT_STATUS_CHANGED'?'Account status changed':'Subscription changed'}</strong><small>{dateTime(event.createdAt)}</small></div>
+        <div className="admin-audit-heading"><strong>{event.action==='ROLE_CHANGED'?'Role changed':event.action==='ACCOUNT_STATUS_CHANGED'?'Account status changed':event.action==='PRICING_CHANGED'?'Pricing changed':'Subscription changed'}</strong><small>{dateTime(event.createdAt)}</small></div>
         <strong className="admin-wrap">{event.target}</strong>
         <div className="admin-audit-change"><span><small>Before</small>{auditValue(event.action,event.before)}</span><span><small>After</small>{auditValue(event.action,event.after)}</span></div>
         <small className="admin-wrap">Changed by {event.actor}</small>
@@ -98,7 +103,7 @@ export function Administration({ api, access }: { api: Api; access: PlatformAcce
   const [draft,setDraft] = useState<Filters>({...emptyFilters})
   const [filters,setFilters] = useState<Filters>({...emptyFilters})
   const [revision,setRevision] = useState(0)
-  const [tab,setTab] = useState<'users'|'audit'>('users')
+  const [tab,setTab] = useState<'users'|'audit'|'pricing'>('users')
   const [selected,setSelected] = useState<string|null>(null)
   const [tier,setTier] = useState<Tier>('FREE')
   const [grantType,setGrantType] = useState<GrantType>('MANUAL')
@@ -112,6 +117,7 @@ export function Administration({ api, access }: { api: Api; access: PlatformAcce
   const canAccounts = Boolean(access?.permissions.manageAccounts)
   const canSubscriptions = Boolean(access?.permissions.manageSubscriptions)
   const canAudit = Boolean(access?.permissions.viewAuditLog)
+  const canPricing = access?.role === 'SITE_OWNER'
   useEffect(() => {
     let active = true
     if (!canView) { setStats(null); return }
@@ -174,8 +180,8 @@ export function Administration({ api, access }: { api: Api; access: PlatformAcce
         {([['Total users',stats.total],['Active',stats.active],['Suspended',stats.suspended],['New in 30 days',stats.newLast30Days],['Free',stats.free],['Premium',stats.premium]] as const).map(([label,value])=><div key={label} className="admin-stat"><small>{label}</small><strong>{value}</strong></div>)}
       </div>:<p role="status">Loading statistics…</p>}
     </section>
-    {canAudit&&<div className="admin-tabs" aria-label="Administration views"><button className={tab==='users'?'primary':'secondary'} onClick={()=>setTab('users')}>Users</button><button className={tab==='audit'?'primary':'secondary'} onClick={()=>setTab('audit')}>Audit log</button></div>}
-    {tab==='audit'&&canAudit?<AuditLog api={api} revision={revision}/>:<section className="panel administration-panel">
+    {(canAudit||canPricing)&&<div className="admin-tabs" aria-label="Administration views"><button className={tab==='users'?'primary':'secondary'} onClick={()=>setTab('users')}>Users</button>{canPricing&&<button className={tab==='pricing'?'primary':'secondary'} onClick={()=>setTab('pricing')}>Pricing Management</button>}{canAudit&&<button className={tab==='audit'?'primary':'secondary'} onClick={()=>setTab('audit')}>Audit log</button>}</div>}
+    {tab==='pricing'&&canPricing?<PricingManagement api={api} onSaved={()=>setRevision(r=>r+1)}/>:tab==='audit'&&canAudit?<AuditLog api={api} revision={revision}/>:<section className="panel administration-panel">
       <div className="panel-heading"><div><h2>User directory</h2><p>Account roles and subscriptions. Financial workspace data is not exposed here.</p></div></div>
       <form className="admin-filters" onSubmit={applyFilters}>
         <label className="admin-search">Search email<input type="search" value={draft.search} maxLength={254} placeholder="Search by email" onChange={e=>setDraft(d=>({...d,search:e.target.value}))}/></label>

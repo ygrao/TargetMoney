@@ -311,3 +311,22 @@ header .breadcrumb {min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;wh
 .profile-menu small {color:#526176}
 .profile-menu button {display:flex;gap:8px;align-items:center;justify-content:flex-start}
 @media(max-width:480px){header .breadcrumb{font-size:.85rem}header{gap:6px}.header-profile{max-width:47%}.profile-trigger{padding:4px 5px;gap:5px}.profile-name{font-size:.8rem}.profile-avatar{width:23px;height:23px;flex-basis:23px;font-size:12px}}
+
+
+/* Site-wide Premium pricing */
+.plan-offers{display:grid;gap:8px}
+.plan-offer{border:1px solid #dce4ed;border-radius:10px;background:#f6f8fc;padding:12px;display:grid;gap:4px}
+.plan-offer small,.pricing-option small{color:#526076;line-height:1.5}
+.plan-offer .plan-price{padding:0;font-size:21px}
+.pricing-management,.pricing-form,.pricing-grid{display:grid;gap:14px;min-width:0}
+.pricing-management .panel-heading{flex-wrap:wrap;gap:8px}
+.pricing-grid{grid-template-columns:repeat(auto-fit,minmax(min(225px,100%),1fr))}
+.pricing-option{display:grid;align-content:start;gap:12px;padding:14px;border:1px solid #dce4ed;border-radius:10px;min-width:0}
+.pricing-option-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px}
+.pricing-option-heading h3{margin:0;font-size:16px}
+.pricing-status{font-size:12px;font-weight:600;color:#526076;background:#eef2f7;padding:5px 9px;border-radius:999px}
+.pricing-status.enabled{background:#e7f7ee;color:#17613b}
+.pricing-option label{display:grid;gap:6px;min-width:0}
+.pricing-option input:not([type=checkbox]){width:100%;min-width:0}
+.pricing-option .pricing-toggle{display:flex;align-items:center;gap:8px;line-height:1.4}
+.pricing-toggle input{flex:none;width:18px;height:18px;margin:0;padding:0}
