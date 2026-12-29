@@ -9,6 +9,7 @@ type SubscriptionInfo = {
   plans: Plan[]
   billingAvailable: boolean
   restrictionsActive: boolean
+  workspaceRestrictionsActive?: boolean
 }
 
 export const planName = (tier: Tier) => tier === 'PRO' ? 'Pro' : tier === 'PREMIUM' ? 'Premium' : 'Free'
@@ -41,7 +42,7 @@ export default function Subscriptions({ api }: { api: Api }) {
     </div>
     {(!info.billingAvailable || !info.restrictionsActive) && <section className="panel subscription-note">
       <h3>Development preview</h3>
-      <p>Paid plans and sharing features are planned; prices and billing have not been activated. Existing finance features and workspace access remain available for testing.</p>
+      <p>Workspace limits and sharing are active. Paid checkout and the remaining finance feature limits have not been activated.</p>
     </section>}
   </div>
 }

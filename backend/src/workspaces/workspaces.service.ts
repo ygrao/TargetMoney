@@ -1,5 +1,8 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common'
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common'
 import { PrismaService } from '../prisma/prisma.service'
+import { Prisma } from '@prisma/client'
+import { effectiveTier, workspaceLimits } from '../subscriptions/plans'
+import { requireWorkspaceAccess, workspaceAccessFor, workspaceMemberSelect, workspaceUserSelect } from './workspace-access'
 
 type CreateWorkspaceInput = {
   name: string
@@ -13,38 +16,57 @@ export class WorkspacesService {
   constructor(private readonly prisma: PrismaService) {}
 
   async listForUser(userId: string) {
-    return this.prisma.workspace.findMany({
+    const rows = await this.prisma.workspace.findMany({
       where: { members: { some: { userId } } },
-      include: { members: { where: { userId }, select: { role: true } } },
+      include: { members: { where: { OR: [{ userId }, { role: 'OWNER' }] }, select: workspaceMemberSelect } },
       orderBy: { createdAt: 'asc' },
+    })
+    return rows.flatMap(({ members, ...workspace }) => {
+      const access = workspaceAccessFor({ ...workspace, members }, userId)
+      return access ? [{ ...workspace, members: [{ role: access.role }], access }] : []
     })
   }
 
   async create(input: CreateWorkspaceInput) {
-    const user = await this.prisma.user.findUnique({ where: { id: input.userId } })
-    if (!user) throw new ForbiddenException('Sign in again to create a workspace')
-    return this.prisma.workspace.create({
-      data: {
-        name: input.name.trim(),
-        type: input.type ?? 'PERSONAL',
-        defaultCurrency: (input.baseCurrency ?? 'AUD').toUpperCase(),
-        reportingCurrency: (input.baseCurrency ?? 'AUD').toUpperCase(),
-        members: { create: { userId: user.id, role: 'OWNER' } },
-      },
-      include: { members: { select: { role: true, user: { select: { id: true, email: true, name: true } } } } },
-    })
+    const type = input.type ?? 'PERSONAL'
+    if (type !== 'PERSONAL' && type !== 'BUSINESS') throw new BadRequestException('Choose a personal or business workspace')
+    const name = typeof input.name === 'string' ? input.name.trim() : ''
+    if (!name || name.length > 120) throw new BadRequestException('Enter a workspace name up to 120 characters')
+    try {
+      return await this.prisma.$transaction(async tx => {
+        const user = await tx.user.findUnique({ where: { id: input.userId }, select: workspaceUserSelect })
+        if (!user || user.accountStatus !== 'ACTIVE') throw new ForbiddenException('Sign in again to create a workspace')
+        const limits = workspaceLimits(effectiveTier(user.subscription))
+        const limit = type === 'PERSONAL' ? limits.personal : limits.business
+        if (limit !== null) {
+          const count = await tx.workspace.count({ where: { type, members: { some: { userId: user.id, role: 'OWNER' } } } })
+          if (count >= limit) throw new ForbiddenException(type === 'BUSINESS' && limit === 0 ? 'A Pro subscription is required to create a business workspace' : 'You have reached your plan’s workspace limit')
+        }
+        return tx.workspace.create({
+          data: {
+            name, type,
+            defaultCurrency: (input.baseCurrency ?? 'AUD').toUpperCase(),
+            reportingCurrency: (input.baseCurrency ?? 'AUD').toUpperCase(),
+            members: { create: { userId: user.id, role: 'OWNER' } },
+          },
+          include: { members: { select: { role: true } } },
+        })
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034') throw new ConflictException('Workspace changed. Try again.')
+      throw error
+    }
   }
 
   async getForUser(workspaceId: string, userId: string) {
-    const membership = await this.prisma.workspaceMember.findUnique({
-      where: { workspaceId_userId: { userId, workspaceId } },
-    })
-    if (!membership) throw new ForbiddenException('You do not have access to this workspace')
-    return this.get(workspaceId)
+    const access = await requireWorkspaceAccess(this.prisma, workspaceId, userId)
+    const workspace = await this.get(workspaceId)
+    return { ...workspace, members: [{ role: access.role }], access }
   }
 
   async settings(workspaceId: string,userId: string,input:{workingDays?:number[];preferredAccountId?:string|null;displayTimeZone?:string|null;dateFormat?:string|null}) {
-    await this.getForUser(workspaceId,userId)
+    const access = await requireWorkspaceAccess(this.prisma,workspaceId,userId)
+    if (!access.canManage) throw new ForbiddenException('Only workspace administrators can change settings')
     if (input.workingDays !== undefined && (!Array.isArray(input.workingDays)||!input.workingDays.length||input.workingDays.some(d=>!Number.isInteger(d)||d<0||d>6))) throw new BadRequestException('Choose at least one valid working day')
     if (input.preferredAccountId && !await this.prisma.account.findFirst({where:{id:input.preferredAccountId,workspaceId,isArchived:false}})) throw new BadRequestException('Choose an active account')
     if(input.displayTimeZone) try {new Intl.DateTimeFormat('en-AU',{timeZone:input.displayTimeZone}).format()} catch {throw new BadRequestException('Choose a valid time zone')}
@@ -55,7 +77,6 @@ export class WorkspacesService {
   async get(workspaceId: string) {
     const workspace = await this.prisma.workspace.findUnique({
       where: { id: workspaceId },
-      include: { members: { select: { role: true, user: { select: { id: true, email: true, name: true } } } } },
     })
     if (!workspace) throw new NotFoundException('Workspace not found')
     return workspace

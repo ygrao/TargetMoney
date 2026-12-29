@@ -7,6 +7,7 @@ export const planCatalog = [
     description: 'For managing your own money.',
     price: { amountMinor: 0, currency: null, interval: null },
     features: [
+      'One personal workspace',
       'Personal accounts, income and expenses',
       'Recurring expenses, loans and repayments',
       'Work records, budgets and earnings targets',
@@ -18,14 +19,14 @@ export const planCatalog = [
     name: 'Premium',
     description: 'For individuals who want to share financial workspaces.',
     price: null,
-    features: ['Everything in Free', 'Personal workspace sharing'],
+    features: ['Everything in Free', 'Up to three personal workspaces', 'Family sharing with member permissions'],
   },
   {
     tier: 'PRO',
     name: 'Pro',
     description: 'For small businesses and teams.',
     price: null,
-    features: ['Everything in Premium', 'Business workspaces', 'Team access and workspace permissions'],
+    features: ['Everything in Premium', 'Unlimited personal workspaces', 'One business workspace', 'Team access and workspace permissions'],
   },
 ] as const
 
@@ -68,4 +69,10 @@ export function subscriptionView(subscription: SubscriptionRecord | null | undef
     } : null,
     entitlements: planEntitlements(tier),
   }
+}
+
+// null represents unlimited owned workspaces. Invitations do not count against
+// an invitee's quota, and a downgrade never deletes or hides the owner's data.
+export function workspaceLimits(tier: SubscriptionTier): { personal: number | null; business: number } {
+  return tier === 'PRO' ? { personal: null, business: 1 } : tier === 'PREMIUM' ? { personal: 3, business: 0 } : { personal: 1, business: 0 }
 }

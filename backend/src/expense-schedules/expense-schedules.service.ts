@@ -37,10 +37,17 @@ export class ExpenseSchedulesService {
   private async assertMember(workspaceId: string, userId: string) {
     const member = await this.prisma.workspaceMember.findUnique({ where: { workspaceId_userId: { workspaceId, userId } } })
     if (!member) throw new ForbiddenException('You do not have access to this workspace')
+    return member
   }
 
   private async generateAhead(schedule: any) {
     if (!schedule.isActive) return
+    await this.prisma.$transaction(async tx => {
+    // Serialize generation across members reading the same recurring schedule.
+    await tx.$queryRaw`SELECT id FROM "ExpenseSchedule" WHERE id = ${schedule.id} FOR UPDATE`
+    const current = await tx.expenseSchedule.findUnique({ where: { id: schedule.id } })
+    if (!current?.isActive) return
+    schedule = current
     const start = new Date(schedule.startsAt)
     const horizon = new Date()
     horizon.setMonth(horizon.getMonth() + 12)
@@ -62,7 +69,7 @@ export class ExpenseSchedulesService {
       // Avoid adding another expected occurrence for a date that already exists.
       // Do not rely on a new unique constraint: older production data may already
       // contain duplicate schedule/date pairs, and preserving that data is safer.
-      const existing = await this.prisma.transaction.findMany({
+      const existing = await tx.transaction.findMany({
         where: {
           expenseScheduleId: schedule.id,
           transactionDate: { gte: start, lte: limit },
@@ -71,15 +78,16 @@ export class ExpenseSchedulesService {
       })
       const existingDates = new Set(existing.map(item => item.transactionDate.getTime()))
       const missingRows = rows.filter(row => !existingDates.has(row.transactionDate.getTime()))
-      if (missingRows.length) await this.prisma.transaction.createMany({ data: missingRows })
+      if (missingRows.length) await tx.transaction.createMany({ data: missingRows })
     }
-    await this.prisma.expenseSchedule.update({ where: { id: schedule.id }, data: { nextDate: date } })
+    await tx.expenseSchedule.update({ where: { id: schedule.id }, data: { nextDate: date } })
+    })
   }
 
   async list(workspaceId: string, userId: string) {
-    await this.assertMember(workspaceId, userId)
+    const member = await this.assertMember(workspaceId, userId)
     const schedules = await this.prisma.expenseSchedule.findMany({ where: { workspaceId }, orderBy: [{ isActive: 'desc' }, { startsAt: 'asc' }] })
-    for (const schedule of schedules) await this.generateAhead(schedule)
+    if (member.role !== 'VIEWER') for (const schedule of schedules) await this.generateAhead(schedule)
     const today=new Date();today.setHours(0,0,0,0)
     const rows=await this.prisma.expenseSchedule.findMany({where:{workspaceId},include:{transactions:{where:{status:{in:['EXPECTED','PARTIAL','OVERDUE']}},orderBy:{transactionDate:'asc'},select:{id:true,transactionDate:true,dueDate:true,originalAmount:true,payments:{select:{amount:true}}}}},orderBy:[{isActive:'desc'},{startsAt:'asc'}]})
     return rows.map(row=>{

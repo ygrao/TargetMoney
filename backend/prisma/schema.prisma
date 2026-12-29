@@ -223,6 +223,7 @@ model Workspace {
   createdAt             DateTime     @default(now())
   updatedAt             DateTime     @updatedAt
   members               WorkspaceMember[]
+  invitations           WorkspaceInvitation[]
   accounts              Account[]
   categories            Category[]
   transactions          Transaction[]
@@ -245,6 +246,28 @@ model WorkspaceMember {
   user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   @@unique([workspaceId, userId])
   @@index([userId])
+}
+
+enum WorkspaceInvitationStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  REVOKED
+}
+
+model WorkspaceInvitation {
+  id          String                    @id @default(cuid())
+  workspaceId String
+  email       String
+  role        WorkspaceRole
+  invitedById String
+  status      WorkspaceInvitationStatus @default(PENDING)
+  expiresAt   DateTime
+  createdAt   DateTime                  @default(now())
+  updatedAt   DateTime                  @updatedAt
+  workspace   Workspace                 @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  @@index([workspaceId, email, status])
+  @@index([email, status, expiresAt])
 }
 
 model Account {

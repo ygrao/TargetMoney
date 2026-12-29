@@ -46,7 +46,8 @@ test('unverified email or email matching another account cannot silently registe
 
 test('workspace listing and creation use authenticated user ID, never a caller-supplied email',async()=>{
   const {WorkspacesService}=require('../dist/workspaces/workspaces.service.js')
-  const prisma={workspace:{findMany:async({where})=>{assert.equal(where.members.some.userId,'actual-user');return []},create:async({data})=>{assert.equal(data.members.create.userId,'actual-user');return data}},user:{findUnique:async({where})=>{assert.equal(where.id,'actual-user');return {id:'actual-user'}}}}
+  const prisma={workspace:{count:async()=>0,findMany:async({where})=>{assert.equal(where.members.some.userId,'actual-user');return []},create:async({data})=>{assert.equal(data.members.create.userId,'actual-user');return data}},user:{findUnique:async({where})=>{assert.equal(where.id,'actual-user');return {id:'actual-user',accountStatus:'ACTIVE',subscription:null}}}}
+  prisma.$transaction=async fn=>fn(prisma)
   const service=new WorkspacesService(prisma)
   assert.deepEqual(await service.listForUser('actual-user'),[])
   await service.create({name:'Personal',userId:'actual-user',userEmail:'other@example.com'})

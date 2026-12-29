@@ -1,6 +1,6 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common'
 import { PrismaService } from '../prisma/prisma.service'
-import { planCatalog, subscriptionView } from './plans'
+import { planCatalog, subscriptionView, workspaceLimits } from './plans'
 
 @Injectable()
 export class SubscriptionsService {
@@ -12,13 +12,14 @@ export class SubscriptionsService {
       select: { subscription: { select: { tier: true, status: true, currentPeriodEnd: true, cancelAtPeriodEnd: true, grantType: true } } },
     })
     if (!user) throw new UnauthorizedException()
+    const current = subscriptionView(user.subscription)
     return {
-      current: subscriptionView(user.subscription),
+      current: { ...current, workspaceLimits: workspaceLimits(current.tier) },
       plans: planCatalog,
-      // Billing and restrictions must be enabled only after payment and plan-limit
-      // decisions. Existing finance functionality is still available for QA.
+      // Workspace creation and sharing are enforced. Other plan limits and billing are pending.
       billingAvailable: false,
       restrictionsActive: false,
+      workspaceRestrictionsActive: true,
     }
   }
 }
