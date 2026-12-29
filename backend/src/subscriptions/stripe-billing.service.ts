@@ -7,7 +7,7 @@ import { appUrl } from '../auth/app-origin'
 import { effectivePlatformRole, isDemoAccount } from '../platform/platform-roles'
 import { effectiveTier } from './plans'
 import { publicPricing, readPricing } from './pricing'
-import { testBillingConfig, testBillingAllowed } from './test-billing-config'
+import { testBillingConfig, testBillingAllowed, testBillingTaxCode } from './test-billing-config'
 
 type TestAccount = { id: string; email: string; platformRole: 'USER' | 'ADMIN'; accountStatus: string; subscription: Subscription | null }
 const terminal = (s: Subscription | null) => s?.status === 'CANCELED'
@@ -17,7 +17,8 @@ export function billingAccess(user: TestAccount) {
   const external = Boolean(s?.providerSubscriptionId || s?.providerCustomerId)
   return {
     testMode: allowed,
-    checkoutAvailable: allowed && effectiveTier(s) === 'FREE' && (!external || (s?.testMode === true && terminal(s))),
+    taxSetupPending: allowed && !testBillingTaxCode(),
+    checkoutAvailable: allowed && !!testBillingTaxCode() && effectiveTier(s) === 'FREE' && (!external || (s?.testMode === true && terminal(s))),
     portalAvailable: allowed && s?.testMode === true && !!s.providerCustomerId,
   }
 }
@@ -42,15 +43,18 @@ const txOptions = { isolationLevel: Prisma.TransactionIsolationLevel.Serializabl
 const userSelect = { id: true, email: true, accountStatus: true, platformRole: true, subscription: true } as const
 
 export function checkoutParameters(attempt: StripeTestCheckout): Stripe.Checkout.SessionCreateParams {
+  if (!attempt.taxCode) throw new ConflictException('Earlier checkout has no confirmed tax classification. Contact support.')
   const metadata = { targetmoney_attempt_id: attempt.attemptId, targetmoney_user_id: attempt.userId }
   const back = appUrl()
   return {
     mode: 'subscription', payment_method_types: ['card'], client_reference_id: attempt.userId,
-    ...(attempt.customerId ? { customer: attempt.customerId } : { customer_email: attempt.checkoutEmail }),
+    automatic_tax: { enabled: true },
+    billing_address_collection: 'required',
+    ...(attempt.customerId ? { customer: attempt.customerId, customer_update: { address: 'auto' } } : { customer_email: attempt.checkoutEmail }),
     expires_at: Math.floor(attempt.expiresAt.getTime() / 1000),
     success_url: back + '/?billing=success', cancel_url: back + '/?billing=cancelled',
     line_items: [{ quantity: 1, price_data: { currency: 'aud', unit_amount: attempt.amountMinor,
-      product_data: { name: 'TargetMoney Premium (TEST)' }, recurring: { interval: attempt.interval === 'YEAR' ? 'year' : 'month' } } }],
+      tax_behavior: 'inclusive', product_data: { name: 'TargetMoney Premium (TEST)', tax_code: attempt.taxCode }, recurring: { interval: attempt.interval === 'YEAR' ? 'year' : 'month' } } }],
     metadata, subscription_data: { metadata },
   }
 }
@@ -64,12 +68,18 @@ export function verifiedState(sub: Stripe.Subscription, attempt: StripeTestCheck
       sub.items.data.length !== 1 || sub.items.has_more || item.quantity !== 1 || item.price.currency !== 'aud' ||
       item.price.unit_amount !== attempt.amountMinor || item.price.recurring?.interval !== (attempt.interval === 'YEAR' ? 'year' : 'month') ||
       item.price.recurring.interval_count !== 1) throw new ConflictException('Subscription price or customer did not match checkout')
+  if (attempt.taxCode && (item.price.tax_behavior !== 'inclusive' || !sub.automatic_tax?.enabled))
+    throw new ConflictException('Subscription tax pricing did not match checkout')
   const invoice = typeof sub.latest_invoice === 'object' ? sub.latest_invoice : null
   const paid = invoice && invoice.livemode === false && invoice.status === 'paid' && invoice.paid === true &&
+    (!attempt.taxCode || (invoice.automatic_tax?.enabled === true && invoice.automatic_tax.status === 'complete' && !!invoice.customer_address?.country)) &&
     invoice.currency === 'aud' && invoice.amount_paid === attempt.amountMinor && idOf(invoice.subscription) === sub.id && idOf(invoice.customer) === customer &&
     // A previously paid invoice must never authorize a new, unpaid renewal period.
     invoice.lines?.data.some(line => !line.proration && line.type === 'subscription' && line.price?.id === item.price.id &&
-      line.amount === attempt.amountMinor && line.period.end === sub.current_period_end)
+      line.amount === attempt.amountMinor && line.period.end === sub.current_period_end &&
+      (!attempt.taxCode || (line.tax_amounts?.every(t => t.inclusive) &&
+        (invoice.customer_address?.country !== 'AU' || (line.tax_amounts.length > 0 &&
+          line.tax_amounts.every(t => t.taxability_reason && !['not_collecting','not_supported'].includes(t.taxability_reason)))))))
   const end = new Date(sub.current_period_end * 1000)
   const statuses: Partial<Record<Stripe.Subscription.Status, SubscriptionStatus>> = { past_due:'PAST_DUE', unpaid:'UNPAID', paused:'PAUSED', canceled:'CANCELED', incomplete_expired:'CANCELED' }
   // Never activate based on a Checkout redirect, an unpaid invoice, or a trial.
@@ -89,7 +99,17 @@ export class StripeBillingService {
     const b = body as { offerCode?: unknown; amountMinor?: unknown }
     if (!b || typeof b.offerCode !== 'string' || !Number.isSafeInteger(b.amountMinor) || Object.keys(b).some(k => !['offerCode','amountMinor'].includes(k)))
       throw new BadRequestException('Choose an available Premium offer')
+    const taxCode = testBillingTaxCode()
+    if (!taxCode) throw new ServiceUnavailableException('Stripe Tax setup is incomplete. Contact support.')
     const stripe = this.stripeClient()
+    // Check sandbox setup before creating or resuming a chargeable session.
+    const [settings, registrations] = await stripeCall(() => Promise.all([
+      stripe.tax.settings.retrieve(), stripe.tax.registrations.list({status:'active', limit:100}),
+    ]))
+    if (settings.livemode !== false || settings.status !== 'active' ||
+        settings.head_office?.address.country !== 'AU' || !registrations.data.some(r =>
+          r.livemode === false && r.country === 'AU' && r.status === 'active'))
+      throw new ServiceUnavailableException('Stripe Tax setup is incomplete. Contact support.')
     // Reserve a durable request before contacting Stripe. All retries share the
     // exact price, expiry and idempotency key including across service restarts.
     let attempt: StripeTestCheckout
@@ -109,11 +129,12 @@ export class StripeBillingService {
             // earlier request had uncertain outcome, never replace it before expiry.
             // An unrecorded session could have completed before a crash. Never
             // rotate an uncertain reservation on the basis of local time alone.
+            if (!existing.taxCode) throw new ConflictException('Earlier checkout has no confirmed tax classification. Contact support.')
             return existing
           }
         }
         const data = { attemptId:randomUUID(), offerCode:offer.code, amountMinor:offer.amountMinor, interval:offer.interval,
-          checkoutEmail:user.email, customerId:user.subscription?.testMode ? user.subscription.providerCustomerId : null,
+          taxCode, checkoutEmail:user.email, customerId:user.subscription?.testMode ? user.subscription.providerCustomerId : null,
           expiresAt:new Date(Math.floor(Date.now()/1000)*1000 + 2*60*60*1000), sessionId:null, stripeSubscriptionId:null }
         return tx.stripeTestCheckout.upsert({ where:{userId}, create:{userId,...data}, update:data })
       }, txOptions)

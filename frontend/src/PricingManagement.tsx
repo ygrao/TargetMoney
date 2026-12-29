@@ -78,8 +78,8 @@ export default function PricingManagement({api,onSaved}:{api:Api;onSaved:()=>voi
     return {...option,amountMinor:amount,status:!enabled?'Disabled':expired?'Expired':'Enabled'}
   }):[]
   return <section className="panel pricing-management">
-    <div className="panel-heading"><div><h2>Pricing Management</h2><p>Premium billing options · AUD</p></div><button type="button" className="secondary" disabled={busy||loading} onClick={()=>setRevision(r=>r+1)}>Reload pricing</button></div>
-    <p className="sharing-note">Checkout is not connected yet. Changes only control which prices are shown to users; no payments are collected and existing access remains unchanged.</p>
+    <div className="panel-heading"><div><h2>Pricing Management</h2><p>Premium billing options · AUD · Includes applicable GST</p></div><button type="button" className="secondary" disabled={busy||loading} onClick={()=>setRevision(r=>r+1)}>Reload pricing</button></div>
+    <p className="sharing-note">Live payments are disabled. All prices include applicable GST. Changes apply to new checkouts only; existing renewal prices and access remain unchanged.</p>
     {error&&<div className="error-banner" role="alert">{error}</div>}
     {notice&&<div className="success-banner" role="status">{notice}</div>}
     {loading?<p role="status">Loading pricing…</p>:draft&&original?<form className="pricing-form" onSubmit={save}>

@@ -10,3 +10,9 @@ export function testBillingConfig() {
 }
 export const testBillingUserIds = () => testBillingConfig()?.userIds || []
 export const testBillingAllowed = (userId: string | undefined) => !!userId && testBillingUserIds().includes(userId)
+
+// Set only after confirming the product's tax classification in Stripe.
+export function testBillingTaxCode() {
+  const code = process.env.STRIPE_TEST_TAX_CODE?.trim() || ''
+  return /^txcd_\d{8}$/.test(code) ? code : null
+}

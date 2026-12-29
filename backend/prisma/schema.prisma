@@ -185,6 +185,7 @@ model StripeTestCheckout {
   amountMinor            Int
   interval               String
   checkoutEmail          String
+  taxCode                 String?
   customerId             String?
   expiresAt              DateTime
   sessionId              String? @unique

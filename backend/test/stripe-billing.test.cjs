@@ -5,16 +5,16 @@ const { StripeBillingService, verifiedState, checkoutParameters, billingAccess }
 const { effectiveTier } = require('../dist/subscriptions/plans.js')
 const { testBillingConfig } = require('../dist/subscriptions/test-billing-config.js')
 const { planFilter } = require('../dist/platform/platform.service.js')
-const env = {STRIPE_TEST_BILLING_ENABLED:'true',STRIPE_TEST_SECRET_KEY:'sk_test_fake_test_key',STRIPE_TEST_WEBHOOK_SECRET:'whsec_test_only',STRIPE_TEST_USER_IDS:'tester',SITE_OWNER_USER_ID:'owner'}
+const env = {STRIPE_TEST_BILLING_ENABLED:'true',STRIPE_TEST_SECRET_KEY:'sk_test_fake_test_key',STRIPE_TEST_WEBHOOK_SECRET:'whsec_test_only',STRIPE_TEST_USER_IDS:'tester',STRIPE_TEST_TAX_CODE:'txcd_10103000',SITE_OWNER_USER_ID:'owner'}
 test.beforeEach(()=>Object.assign(process.env,env))
 test.afterEach(()=>{for(const k of Object.keys(env))delete process.env[k]})
-const attempt = {userId:'tester',attemptId:'test-attempt',offerCode:'INTRO_ANNUAL',amountMinor:1200,interval:'YEAR',checkoutEmail:'tester@example.com',customerId:null,expiresAt:new Date(Date.now()+7200000),sessionId:null,stripeSubscriptionId:null}
+const attempt = {userId:'tester',attemptId:'test-attempt',offerCode:'INTRO_ANNUAL',amountMinor:1200,interval:'YEAR',taxCode:'txcd_10103000',checkoutEmail:'tester@example.com',customerId:null,expiresAt:new Date(Date.now()+7200000),sessionId:null,stripeSubscriptionId:null}
 const tester = {id:'tester',email:'tester@example.com',platformRole:'USER',accountStatus:'ACTIVE',subscription:null}
 const activeSub = () => {const end=Math.floor(Date.now()/1000)+31536000;return ({
  id:'sub_test',livemode:false,metadata:{targetmoney_attempt_id:attempt.attemptId,targetmoney_user_id:'tester'},customer:'cus_test',
- items:{data:[{quantity:1,price:{id:'price_test',currency:'aud',unit_amount:1200,recurring:{interval:'year',interval_count:1}}}],has_more:false},
- status:'active',current_period_end:end,cancel_at_period_end:false,
- latest_invoice:{livemode:false,status:'paid',paid:true,currency:'aud',amount_paid:1200,subscription:'sub_test',customer:'cus_test',lines:{data:[{proration:false,type:'subscription',price:{id:'price_test'},amount:1200,period:{end}}]}}
+ items:{data:[{quantity:1,price:{id:'price_test',currency:'aud',unit_amount:1200,tax_behavior:'inclusive',recurring:{interval:'year',interval_count:1}}}],has_more:false},
+ status:'active',automatic_tax:{enabled:true},current_period_end:end,cancel_at_period_end:false,
+ latest_invoice:{customer_address:{country:'AU'},automatic_tax:{enabled:true,status:'complete'},livemode:false,status:'paid',paid:true,currency:'aud',amount_paid:1200,subscription:'sub_test',customer:'cus_test',lines:{data:[{proration:false,type:'subscription',price:{id:'price_test'},amount:1200,tax_amounts:[{amount:109,inclusive:true,taxability_reason:'standard_rated'}],period:{end}}]}}
 })}
 test('checkout is disabled by default, rejects live keys and permits only dedicated regular testers',()=>{
  assert.equal(billingAccess(tester).checkoutAvailable,true)
@@ -26,6 +26,12 @@ test('checkout is disabled by default, rejects live keys and permits only dedica
 test('server-owned recurring price and immutable checkout reservation',()=>{
  const params=checkoutParameters(attempt)
  assert.equal(params.mode,'subscription')
+ assert.equal(params.line_items[0].price_data.tax_behavior,'inclusive')
+ assert.equal(params.line_items[0].price_data.product_data.tax_code,attempt.taxCode)
+ assert.equal(params.automatic_tax.enabled,true)
+ assert.equal(params.billing_address_collection,'required')
+ assert.deepEqual(checkoutParameters({...attempt,customerId:'cus_test'}).customer_update,{address:'auto'})
+ assert.throws(()=>checkoutParameters({...attempt,taxCode:null}))
  assert.equal(params.line_items[0].price_data.currency,'aud')
  assert.equal(params.line_items[0].price_data.unit_amount,1200)
  assert.equal(params.line_items[0].price_data.recurring.interval,'year')
@@ -53,7 +59,7 @@ test('signed provider state must identify the exact customer, price and paid inv
  assert.equal(effectiveTier({...state,userId:'tester'}),'FREE')
 })
 function fixture() {
- let row=null, user={...tester}, creates=0, retrievals=0, source=activeSub(), idempotency, params
+ let taxReady=true, registered=true, row=null, user={...tester}, creates=0, retrievals=0, source=activeSub(), idempotency, params
  const session = {id:'cs_test_1',status:'open',livemode:false,url:'https://checkout.stripe.com/c/pay/test'}
  const db={
   user:{findUnique:async({where})=>where.id===user.id?user:null},
@@ -72,12 +78,14 @@ function fixture() {
  const sdk=new Stripe(env.STRIPE_TEST_SECRET_KEY)
  service.stripeClient=()=>({
   webhooks:sdk.webhooks,
+  tax:{settings:{retrieve:async()=>({status:taxReady?'active':'pending',livemode:false,head_office:taxReady?{address:{country:'AU'}}:null})},
+    registrations:{list:async()=>({data:registered?[{status:'active',country:'AU',livemode:false}]:[]})}},
   checkout:{sessions:{create:async(p,o)=>{creates++;params=p;idempotency=o.idempotencyKey;return {...session,metadata:p.metadata}},retrieve:async()=>{retrievals++;return session}}},
   subscriptions:{retrieve:async()=>source},
   billingPortal:{sessions:{create:async p=>{assert.equal(p.customer,'cus_test');return {url:'https://billing.stripe.com/p/session/test',livemode:false}}}}
  })
  const sign=(event)=>{const raw=JSON.stringify(event);return [Buffer.from(raw),sdk.webhooks.generateTestHeaderString({payload:raw,secret:env.STRIPE_TEST_WEBHOOK_SECRET})]}
- return {service,sign,get row(){return row},get user(){return user},get creates(){return creates},get retrievals(){return retrievals},get idempotency(){return idempotency},get params(){return params},get source(){return source},set source(s){source=s}}
+ return {service,sign,set taxReady(v){taxReady=v},set registered(v){registered=v},get row(){return row},get user(){return user},get creates(){return creates},get retrievals(){return retrievals},get idempotency(){return idempotency},get params(){return params},get source(){return source},set source(s){source=s}}
 }
 test('only accepted current offer creates session; retry resumes and does not grant access',async()=>{
  const f=fixture(),body={offerCode:'INTRO_ANNUAL',amountMinor:1200}
@@ -142,4 +150,33 @@ test('HTTP route passes original signed bytes, requires auth for checkout and po
   assert.equal((await fetch(base+'/stripe/webhook',{method:'POST',headers:{...headers,'stripe-signature':sig},body:raw})).status,200)
   assert.equal(f.user.subscription.status,'ACTIVE')
  }finally{await app.close()}
+})
+
+test('checkout waits for a confirmed tax code and active Australian sandbox tax setup',async()=>{
+ const f=fixture(), body={offerCode:'INTRO_ANNUAL',amountMinor:1200}
+ delete process.env.STRIPE_TEST_TAX_CODE
+ assert.equal(billingAccess(tester).checkoutAvailable,false)
+ assert.equal(billingAccess(tester).taxSetupPending,true)
+ await assert.rejects(f.service.startCheckout('tester',body),{status:503})
+ process.env.STRIPE_TEST_TAX_CODE=env.STRIPE_TEST_TAX_CODE
+ f.taxReady=false
+ await assert.rejects(f.service.startCheckout('tester',body),{status:503})
+ f.taxReady=true; f.registered=false
+ await assert.rejects(f.service.startCheckout('tester',body),{status:503})
+ assert.equal(f.creates,0);assert.equal(f.row,null)
+ f.registered=true
+ await f.service.startCheckout('tester',body)
+ assert.equal(f.creates,1);assert.equal(f.row.taxCode,env.STRIPE_TEST_TAX_CODE)
+})
+test('inclusive tax verification requires a completed calculation and the exact gross price',()=>{
+ const sub=activeSub(),invoice=sub.latest_invoice,line=invoice.lines.data[0]
+ assert.equal(verifiedState(sub,attempt).status,'ACTIVE')
+ assert.throws(()=>verifiedState({...sub,automatic_tax:{enabled:false}},attempt))
+ for(const invalid of [
+   {...invoice,amount_paid:1320},
+   {...invoice,automatic_tax:{enabled:true,status:'requires_location_inputs'}},
+   {...invoice,customer_address:null},
+   {...invoice,lines:{data:[{...line,tax_amounts:[{inclusive:false,taxability_reason:'standard_rated'}]}]}},
+   {...invoice,lines:{data:[{...line,tax_amounts:[{inclusive:true,taxability_reason:'not_collecting'}]}]}},
+ ]) assert.equal(verifiedState({...sub,latest_invoice:invalid},attempt).status,'INCOMPLETE')
 })
