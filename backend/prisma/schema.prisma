@@ -82,6 +82,8 @@ model User {
   passwordCredential PasswordCredential?
   sessionVersion Int @default(0)
   platformRole AssignedPlatformRole @default(USER)
+  accountStatus AccountStatus @default(ACTIVE)
+  lastLoginAt DateTime?
   subscription Subscription?
   memberships  WorkspaceMember[]
   createdTransactions Transaction[] @relation("TransactionCreator")
@@ -130,6 +132,16 @@ model AuthThrottle {
   @@index([expiresAt])
 }
 
+enum AccountStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum SubscriptionGrantType {
+  MANUAL
+  COMPLIMENTARY
+}
+
 enum SubscriptionTier {
   FREE
   PREMIUM
@@ -154,6 +166,7 @@ model Subscription {
   status                 SubscriptionStatus @default(INCOMPLETE)
   currentPeriodEnd       DateTime?
   cancelAtPeriodEnd      Boolean            @default(false)
+  grantType              SubscriptionGrantType?
   providerCustomerId     String?            @unique
   providerSubscriptionId String?            @unique
   createdAt              DateTime           @default(now())
@@ -175,6 +188,24 @@ model PlatformRoleChange {
   previousRole AssignedPlatformRole
   newRole      AssignedPlatformRole
   createdAt    DateTime             @default(now())
+  @@index([targetId, createdAt])
+}
+
+enum PlatformAuditAction {
+  ACCOUNT_STATUS_CHANGED
+  SUBSCRIPTION_CHANGED
+}
+
+// Only administrative metadata is recorded, never credentials or financial records.
+model PlatformAuditEvent {
+  id          String              @id @default(cuid())
+  actorId     String
+  targetId    String
+  action      PlatformAuditAction
+  before      Json
+  after       Json
+  createdAt   DateTime            @default(now())
+  @@index([createdAt, id])
   @@index([targetId, createdAt])
 }
 

@@ -22,7 +22,10 @@ export class GoogleStrategy extends PassportStrategy(Strategy, 'google') {
       throw new UnauthorizedException('Google did not provide a verified identity')
     }
     const linked = await this.prisma.googleIdentity.findUnique({ where: { subject }, include: { user: true } })
-    if (linked) return linked.user
+    if (linked) {
+      if (linked.user.accountStatus !== 'ACTIVE') throw new UnauthorizedException('Sign-in could not be completed. Contact support.')
+      return linked.user
+    }
     // Do not silently merge with an existing account (including the QA demo).
     // A matching email by itself is not proof of ownership of that account.
     if (await this.prisma.user.findUnique({ where: { email: verifiedEmail } })) {
@@ -42,7 +45,7 @@ export class GoogleStrategy extends PassportStrategy(Strategy, 'google') {
       // Never resolve a conflict through another user's email.
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
         const existing = await this.prisma.googleIdentity.findUnique({ where: { subject }, include: { user: true } })
-        if (existing) return existing.user
+        if (existing && existing.user.accountStatus === 'ACTIVE') return existing.user
         throw new UnauthorizedException('Sign-in could not be completed. Contact support.')
       }
       throw error

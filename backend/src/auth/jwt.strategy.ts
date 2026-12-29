@@ -26,8 +26,8 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
 
   async validate(payload: { sub: string; email: string; version?: number }) {
     if (typeof payload.sub !== 'string' || !payload.sub) throw new UnauthorizedException()
-    const user = await this.prisma.user.findUnique({ where: { id: payload.sub }, select: { id: true, email: true, sessionVersion: true } })
-    if (!user || user.sessionVersion !== (payload.version ?? 0)) throw new UnauthorizedException()
+    const user = await this.prisma.user.findUnique({ where: { id: payload.sub }, select: { id: true, email: true, sessionVersion: true, accountStatus: true } })
+    if (!user || user.accountStatus !== 'ACTIVE' || user.sessionVersion !== (payload.version ?? 0)) throw new UnauthorizedException()
     return { userId: user.id, email: user.email }
   }
 }

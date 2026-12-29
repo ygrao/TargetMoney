@@ -39,7 +39,7 @@ export class PasswordService {
     await this.limit('password-login:' + email, 10, 15 * 60_000)
     const user = await this.prisma.user.findUnique({ where: { email }, include: { passwordCredential: true } })
     const valid = await verifyPassword(body?.password, user?.passwordCredential?.hash)
-    if (!valid || !user || email === demoEmail) throw loginError()
+    if (!valid || !user || user.accountStatus !== 'ACTIVE' || email === demoEmail) throw loginError()
     return { id: user.id, email: user.email, sessionVersion: user.sessionVersion }
   }
 
@@ -52,8 +52,8 @@ export class PasswordService {
     const user = await this.prisma.user.findUnique({ where: { email }, include: { passwordCredential: true, googleIdentity: true } })
     const eligible = email !== demoEmail && (
       purpose === 'REGISTER' ? !user :
-      purpose === 'RESET' ? Boolean(user?.passwordCredential) :
-      Boolean(user && user.id === signedInId && user.googleIdentity && !user.passwordCredential)
+      purpose === 'RESET' ? Boolean(user?.accountStatus === 'ACTIVE' && user?.passwordCredential) :
+      Boolean(user && user.accountStatus === 'ACTIVE' && user.id === signedInId && user.googleIdentity && !user.passwordCredential)
     )
     const token = newPasswordToken()
     // Both eligible and ineligible requests follow the same DB path and response.
@@ -90,7 +90,7 @@ export class PasswordService {
           // Match the original account and credential epoch. Concurrent reset/setup
           // attempts cannot both change credentials, even with different links.
           const changed = await tx.user.updateMany({ where: {
-            id: link.userId!, email: link.email, sessionVersion: link.sessionVersion!,
+            id: link.userId!, email: link.email, sessionVersion: link.sessionVersion!, accountStatus: 'ACTIVE',
             ...(purpose === 'SETUP' ? { passwordCredential: { is: null }, googleIdentity: { isNot: null } } : { passwordCredential: { isNot: null } }),
           }, data: { sessionVersion: { increment: 1 } } })
           if (changed.count !== 1) throw invalidLink()

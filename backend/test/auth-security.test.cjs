@@ -17,7 +17,7 @@ test('Google state must match a cryptographically random 64-character browser st
 })
 
 test('Google sign-in registers a new verified subject, and subsequent logins use the linked user ID', async () => {
-  const user = { id: 'user1', email: 'person@example.com' }
+  const user = { id: 'user1', email: 'person@example.com', accountStatus:'ACTIVE' }
   let linked = null
   const prisma = {
     googleIdentity: { findUnique: async ({ where }) => where.subject === 'subject123' ? linked : null },
@@ -90,4 +90,9 @@ test('HTTP Google sign-in sends browser-bound state and rejects a mismatched cal
   const options=await fetch(base+'/api/auth/options').then(r=>r.json())
   assert.equal(options.googleAvailable,true)
  } finally { await app.close() }
+})
+
+test('Google identity bound to a suspended account cannot authenticate', async()=>{
+  const prisma={googleIdentity:{findUnique:async()=>({user:{id:'suspended',email:'person@example.com',accountStatus:'SUSPENDED'}})}}
+  await assert.rejects(new GoogleStrategy(prisma).validate('','',verified),/could not be completed/)
 })

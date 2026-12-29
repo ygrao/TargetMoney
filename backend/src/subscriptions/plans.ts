@@ -1,4 +1,4 @@
-import { SubscriptionStatus, SubscriptionTier } from '@prisma/client'
+import { SubscriptionGrantType, SubscriptionStatus, SubscriptionTier } from '@prisma/client'
 
 export const planCatalog = [
   {
@@ -34,6 +34,7 @@ export type SubscriptionRecord = {
   status: SubscriptionStatus
   currentPeriodEnd: Date | null
   cancelAtPeriodEnd: boolean
+  grantType?: SubscriptionGrantType | null
 }
 
 export function effectiveTier(subscription: SubscriptionRecord | null | undefined, now = new Date()): SubscriptionTier {
@@ -63,6 +64,7 @@ export function subscriptionView(subscription: SubscriptionRecord | null | undef
       status: subscription.status,
       currentPeriodEnd: subscription.currentPeriodEnd?.toISOString() ?? null,
       cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,
+      grantType: subscription.grantType ?? null,
     } : null,
     entitlements: planEntitlements(tier),
   }

@@ -12,7 +12,7 @@ const replacement = 'a different secure passphrase'
 function memory() {
   const users = new Map(), links = new Map(), counters = new Map(), messages = []
   const add = (email, google = false) => {
-    const row = { id: 'user-' + (users.size + 1), email, sessionVersion: 0, passwordCredential: null, googleIdentity: google ? { subject: 'google-'+email } : null }
+    const row = { id: 'user-' + (users.size + 1), email, sessionVersion: 0, accountStatus:'ACTIVE', lastLoginAt:null, passwordCredential: null, googleIdentity: google ? { subject: 'google-'+email } : null }
     users.set(email, row); return row
   }
   const byId = id => [...users.values()].find(u => u.id === id)
@@ -26,9 +26,9 @@ function memory() {
       create: async ({data}) => { assert.ok(!users.has(data.email)); const u=add(data.email);u.passwordCredential={hash:data.passwordCredential.create.hash};return u },
       updateMany: async ({where,data})=>{
         const u=byId(where.id)
-        if(!u || u.email!==where.email || u.sessionVersion!==where.sessionVersion) return {count:0}
+        if(!u || (where.email && u.email!==where.email) || u.sessionVersion!==where.sessionVersion || (where.accountStatus && u.accountStatus!==where.accountStatus)) return {count:0}
         if(where.passwordCredential?.is===null && u.passwordCredential || where.passwordCredential?.isNot===null && !u.passwordCredential || where.googleIdentity?.isNot===null&&!u.googleIdentity)return {count:0}
-        u.sessionVersion+=data.sessionVersion.increment;return {count:1}
+        if(data.sessionVersion)u.sessionVersion+=data.sessionVersion.increment;if(data.lastLoginAt)u.lastLoginAt=data.lastLoginAt;return {count:1}
       },
     },
     passwordCredential: {
@@ -182,13 +182,36 @@ test('HTTP password login creates HttpOnly cookie and protected setup requires a
     assert.equal((await post('/password/login',{email:user.email,password:'wrong'})).status,401)
     const login=await post('/password/login',{email:user.email,password})
     assert.equal(login.status,201)
+    assert.ok(user.lastLoginAt instanceof Date)
     assert.match(login.headers.get('set-cookie'),/HttpOnly/i)
     assert.match(login.headers.get('set-cookie'),/Path=\/api/i)
     const cookie=login.headers.get('set-cookie').split(';')[0]
     const status=await fetch(base+'/password/status',{headers:{cookie}})
     assert.equal(status.status,200)
     assert.deepEqual(await status.json(),{email:user.email,passwordSet:true,googleLinked:true,demo:false,emailAvailable:true})
-    user.sessionVersion++
+    user.accountStatus='SUSPENDED';user.sessionVersion++
     assert.equal((await fetch(base+'/session',{headers:{cookie}})).status,401)
+    assert.equal((await post('/password/login',{email:user.email,password})).status,401)
+    user.accountStatus='ACTIVE'; user.sessionVersion++
+    assert.equal((await fetch(base+'/session',{headers:{cookie}})).status,401)
+    const reactivated=await post('/password/login',{email:user.email,password})
+    assert.equal(reactivated.status,201)
   } finally {await app.close()}
+})
+
+test('suspended users cannot request usable password changes or use links issued before suspension',async()=>{
+  enableMail()
+  const {service,add,messages,users}=memory()
+  const user=add('suspend@example.com')
+  user.passwordCredential={hash:await hashPassword(password)}
+  await service.emailLink('RESET',user.email)
+  const token=messages[0].token
+  user.accountStatus='SUSPENDED';user.sessionVersion++
+  await service.emailLink('RESET',user.email)
+  assert.equal(messages.length,1)
+  await assert.rejects(finish(service,'RESET',token,replacement),/Invalid/)
+  await assert.rejects(service.login({email:user.email,password}),/incorrect/)
+  const current=users.get(user.email);current.accountStatus='ACTIVE';current.sessionVersion++
+  await assert.rejects(finish(service,'RESET',token,replacement),/Invalid/)
+  assert.equal((await service.login({email:user.email,password})).id,user.id)
 })

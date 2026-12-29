@@ -15,5 +15,8 @@ export function platformPermissions(role: PlatformRole) {
   return {
     viewUserDirectory: role === 'ADMIN' || role === 'SITE_OWNER',
     manageAdministratorRoles: role === 'SITE_OWNER',
+    manageAccounts: role === 'SITE_OWNER',
+    manageSubscriptions: role === 'SITE_OWNER',
+    viewAuditLog: role === 'SITE_OWNER',
   }
 }

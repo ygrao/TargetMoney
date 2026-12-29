@@ -9,7 +9,7 @@ export class SubscriptionsService {
   async getForUser(userId: string) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { subscription: { select: { tier: true, status: true, currentPeriodEnd: true, cancelAtPeriodEnd: true } } },
+      select: { subscription: { select: { tier: true, status: true, currentPeriodEnd: true, cancelAtPeriodEnd: true, grantType: true } } },
     })
     if (!user) throw new UnauthorizedException()
     return {

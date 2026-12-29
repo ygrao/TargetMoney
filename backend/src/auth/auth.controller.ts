@@ -14,6 +14,16 @@ type AuthRequest = Request & { user: { id: string; userId?: string; email: strin
 export class AuthController {
   constructor(private readonly jwt: JwtService, private readonly prisma: PrismaService, private readonly passwords: PasswordService) {}
 
+  // Record only successful sign-ins. Match the credential epoch and active status
+  // again before issuing a cookie, so a racing suspension or reset cannot revive it.
+  private async recordLogin(userId: string, version: number) {
+    const result = await this.prisma.user.updateMany({
+      where: { id: userId, accountStatus: 'ACTIVE', sessionVersion: version },
+      data: { lastLoginAt: new Date() },
+    })
+    if (result.count !== 1) throw new UnauthorizedException('Sign-in could not be completed. Contact support.')
+  }
+
   @Get('options')
   options() { return { googleAvailable: googleConfigured(), demoAvailable: Boolean(process.env.TEST_LOGIN_PASSWORD), emailAvailable: authMailConfigured() } }
 
@@ -25,7 +35,8 @@ export class AuthController {
   @Get('google/callback')
   @UseFilters(GoogleAuthFilter)
   @UseGuards(GoogleAuthGuard)
-  googleCallback(@Req() req: AuthRequest, @Res() res: Response) {
+  async googleCallback(@Req() req: AuthRequest, @Res() res: Response) {
+    await this.recordLogin(req.user.id, req.user.sessionVersion ?? 0)
     const token = this.jwt.sign({ sub: req.user.id, email: req.user.email, version: req.user.sessionVersion ?? 0 })
     res.cookie('tm_session', token, {
       httpOnly: true,
@@ -55,6 +66,7 @@ export class AuthController {
       create: { email, name: 'TargetMoney Demo' },
     })
 
+    await this.recordLogin(user.id, user.sessionVersion)
     const workspace = await this.prisma.workspace.findFirst({
       where: { members: { some: { userId: user.id } } },
     })
@@ -84,6 +96,7 @@ export class AuthController {
   @Post('password/login')
   async passwordLogin(@Body() body: { email?: unknown; password?: unknown }, @Res({ passthrough: true }) res: Response) {
     const user = await this.passwords.login(body)
+    await this.recordLogin(user.id, user.sessionVersion)
     const token = this.jwt.sign({ sub: user.id, email: user.email, version: user.sessionVersion })
     res.cookie('tm_session', token, {
       httpOnly: true, secure: process.env.NODE_ENV === 'production',

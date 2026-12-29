@@ -5,7 +5,7 @@ type Api = (path: string, init?: RequestInit) => Promise<any>
 type Tier = 'FREE' | 'PREMIUM' | 'PRO'
 type Plan = { tier: Tier; name: string; description: string; price: { amountMinor: number; currency: string | null; interval: string | null } | null; features: string[] }
 type SubscriptionInfo = {
-  current: { tier: Tier; status: string; paidRecord: { tier: Tier; status: string; currentPeriodEnd: string | null; cancelAtPeriodEnd: boolean } | null }
+  current: { tier: Tier; status: string; paidRecord: { tier: Tier; status: string; currentPeriodEnd: string | null; cancelAtPeriodEnd: boolean; grantType: 'MANUAL' | 'COMPLIMENTARY' | null } | null }
   plans: Plan[]
   billingAvailable: boolean
   restrictionsActive: boolean
@@ -26,6 +26,7 @@ export default function Subscriptions({ api }: { api: Api }) {
     <section className="panel subscription-current">
       <div><small>Current subscription</small><h2>{planName(info.current.tier)}</h2></div>
       <span className="subscription-current-status">{info.current.tier === 'FREE' ? 'No subscription fee' : info.current.status === 'TRIALING' ? 'Trial' : 'Active'}</span>
+      {info.current.tier!=='FREE' && info.current.paidRecord?.grantType && <p>{info.current.paidRecord.grantType==='COMPLIMENTARY'?'Complimentary access':'Manually assigned access'} · No automatic renewal</p>}
       {info.current.paidRecord?.currentPeriodEnd && <p>{info.current.paidRecord.cancelAtPeriodEnd ? 'Paid access ends' : 'Paid period ends'}: {new Date(info.current.paidRecord.currentPeriodEnd).toLocaleDateString()}</p>}
       {info.current.tier === 'FREE' && info.current.paidRecord && <p>Paid access is not currently active.</p>}
     </section>
