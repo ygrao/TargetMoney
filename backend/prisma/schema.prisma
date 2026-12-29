@@ -81,6 +81,8 @@ model User {
   googleIdentity GoogleIdentity?
   passwordCredential PasswordCredential?
   sessionVersion Int @default(0)
+  platformRole AssignedPlatformRole @default(USER)
+  subscription Subscription?
   memberships  WorkspaceMember[]
   createdTransactions Transaction[] @relation("TransactionCreator")
 }
@@ -126,6 +128,54 @@ model AuthThrottle {
   count     Int @default(1)
   expiresAt DateTime
   @@index([expiresAt])
+}
+
+enum SubscriptionTier {
+  FREE
+  PREMIUM
+  PRO
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  TRIALING
+  INCOMPLETE
+  PAST_DUE
+  UNPAID
+  CANCELED
+  PAUSED
+}
+
+// One subscription per login account. No record means the Free plan.
+// Paid access is resolved from server-managed state, never a client request.
+model Subscription {
+  userId                 String             @id
+  tier                   SubscriptionTier   @default(FREE)
+  status                 SubscriptionStatus @default(INCOMPLETE)
+  currentPeriodEnd       DateTime?
+  cancelAtPeriodEnd      Boolean            @default(false)
+  providerCustomerId     String?            @unique
+  providerSubscriptionId String?            @unique
+  createdAt              DateTime           @default(now())
+  updatedAt              DateTime           @updatedAt
+  user                   User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// Site Owner is resolved only from an explicitly configured account ID.
+// The DB field deliberately cannot assign ownership.
+enum AssignedPlatformRole {
+  USER
+  ADMIN
+}
+
+model PlatformRoleChange {
+  id           String               @id @default(cuid())
+  actorId      String
+  targetId     String
+  previousRole AssignedPlatformRole
+  newRole      AssignedPlatformRole
+  createdAt    DateTime             @default(now())
+  @@index([targetId, createdAt])
 }
 
 model Workspace {

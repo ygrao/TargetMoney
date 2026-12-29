@@ -210,3 +210,41 @@ input::placeholder,textarea::placeholder{color:#64748b;opacity:1}
 .account-security{display:grid;gap:12px}
 .account-security p{margin:0;overflow-wrap:anywhere}
 .account-security button{justify-self:start}
+
+/* Subscription and site access */
+.subscription-page{display:grid;gap:16px}
+.subscription-page .panel{margin:0;min-width:0}
+.subscription-current{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+.subscription-current h2{font-size:28px;margin:4px 0 0}
+.subscription-current small{font-size:13px;color:#475569}
+.subscription-current p{flex-basis:100%;margin:0;color:#475569}
+.subscription-current-status{font-size:13px;font-weight:600;color:#256946;background:#e8f7ee;border-radius:6px;padding:8px 10px}
+.subscription-plans{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(245px,100%),1fr));gap:12px}
+.plan-card{display:flex;flex-direction:column;gap:12px;border:1px solid #dce4ed}
+.plan-card.selected-plan{border:2px solid #2869b8}
+.plan-title{display:flex;align-items:center;flex-wrap:wrap;gap:8px;justify-content:space-between}
+.plan-title h2{margin:0;font-size:22px}
+.plan-current-tag{border-radius:6px;background:#eaf2ff;color:#245b9d;font-size:12px;font-weight:600;padding:6px 8px;white-space:nowrap}
+.plan-description{color:#475569;line-height:1.5;margin:0}
+.plan-price{font-size:17px;color:#172b45;padding-top:3px}
+.plan-features{display:grid;gap:11px;padding:0;list-style:none;margin:0;flex:1}
+.plan-features li{display:flex;align-items:flex-start;gap:8px;line-height:1.4}
+.plan-features li svg{flex-shrink:0;margin-top:2px;color:#267e60}
+.plan-availability{border-top:1px solid #e7edf5;padding-top:13px;color:#64748b;font-size:13px}
+.subscription-note h3,.subscription-note p{margin:0}
+.subscription-note p{margin-top:8px;line-height:1.5;color:#475569}
+.platform-account{display:grid;gap:12px}
+.platform-account h2,.platform-account p{margin:0}
+.platform-account p{line-height:1.5;color:#475569}
+.platform-account label{display:grid;gap:8px;font-size:13px;font-weight:600}
+.platform-role{display:flex;align-items:center;gap:8px}
+.account-id{padding:10px;border:1px solid #dce4ed;border-radius:6px;background:#f5f7fa;font-size:13px;overflow-wrap:anywhere;user-select:all}
+.platform-account button{justify-self:start}
+.admin-users{display:grid;gap:0}
+.admin-user{display:flex;flex-wrap:wrap;align-items:center;gap:12px;border-bottom:1px solid #e7edf5;padding:14px 0;min-width:0}
+.admin-user-detail{flex:1 1 210px;min-width:0;display:grid;gap:5px}
+.admin-user-detail strong{overflow-wrap:anywhere}
+.admin-user-detail small{color:#64748b}
+.admin-user-status{display:grid;gap:5px;flex:1 1 120px;font-size:13px;color:#475569}
+.admin-pagination{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:16px}
+@media(max-width:560px){.admin-user button{width:100%}.admin-user-status{flex-basis:100%}.subscription-current{align-items:flex-start}}
